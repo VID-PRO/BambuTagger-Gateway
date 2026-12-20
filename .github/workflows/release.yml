@@ -20,10 +20,16 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # Injected by scripts/version.py into the firmware build (tag v1.0.2 ->
+      # firmware version 1.0.2). Branch pushes fall back to the nearest tag-dev.
+      GATEWAY_VERSION: ${{ github.ref_name }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
