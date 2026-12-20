@@ -10,6 +10,20 @@ Multi-client bridge for Bambu Lab printers — breaks the 3-connection limit by 
 
 ---
 
+## Screenshots
+
+| Overview & live status | Printer configuration |
+| --- | --- |
+| [![Gateway overview with connected clients, service ports and live status rail](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![Printer configuration with host, serial number, access code and model](docs/screenshots/printer.png)](docs/screenshots/printer.png) |
+| **Network & hotspot** | **Setup guide** |
+| [![Network settings with WiFi scan, station mode and hotspot options](docs/screenshots/network.png)](docs/screenshots/network.png) | [![Step-by-step Bambu Studio and OrcaSlicer setup guide](docs/screenshots/guide.png)](docs/screenshots/guide.png) |
+| **Firmware, OTA & logs** | |
+| [![Firmware page with GitHub release update, manual OTA upload and system log](docs/screenshots/firmware.png)](docs/screenshots/firmware.png) | |
+
+Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded web UI.
+
+---
+
 ## Quick Start
 
 ### 1. Flash the Gateway
