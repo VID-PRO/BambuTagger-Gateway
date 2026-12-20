@@ -58,10 +58,10 @@ The gateway will relay all traffic (MQTT, camera, file transfer) to the real pri
 | **FTPS forwarder** | Single upstream FTPS connection; forwards control/data to local clients |
 | **WiFi AP mode** | Creates `BambuTagger-Gateway` access point — clients connect directly to the gateway, no LAN reconfiguration needed |
 | **Station mode** | Optionally joins your existing WiFi network alongside the AP |
-| **mDNS** | Advertises as `BambuTagger-Gateway.local` with `_bambu._tcp` (TXT: serial, model, version) for Bambu Studio discovery |
+| **mDNS** | Web UI/OTA at `bambutagger-gateway.local` (configurable hostname) and `_bambu._tcp` (instance `3DP-…`, TXT: serial, model, version) for Bambu Studio discovery |
 | **Auto-resubscribe** | Tracks all client subscriptions; re-subscribes upstream on reconnect |
 | **Topic-aware routing** | Correctly handles `#`, `+` wildcards when forwarding printer reports to local clients |
-| **Web UI** | Dashboard, Printer settings, WiFi settings, firmware update — served from the gateway |
+| **Web UI** | Modern React/Vite interface in the BambuTagger-Knomi/Status style (German, demo mode, live status rail, config validation) embedded in the firmware |
 | **Auto-update** | One-click firmware update from latest GitHub release |
 | **Fake printer mode** | Responds to Bambu Studio MQTT queries (model, serial, idle status) on any `device/X/request` topic when no real printer is connected; sends printer identity immediately on subscribe for auto-detection |
 | **Status LED** | Built-in LED indicates WiFi/MQTT connection state at a glance |
@@ -143,19 +143,31 @@ Bambu Lab printers accept **3 simultaneous connections**. Once that limit is hit
 
 ### Building
 
-```bash
-# Install PlatformIO (if not already)
-pip install platformio
+The web UI (`web/`) is a React + TypeScript + Vite app. Its production build is
+gzip-compressed and embedded into the firmware by `scripts/embed_web.py`
+(generating `src/web_assets.h` / `src/web_assets.cpp`).
 
-# Build for ESP32-S3
+```bash
+# 1. Build the web UI and embed it
+cd web
+npm install
+npm run build
+cd ..
+python scripts/embed_web.py
+
+# 2. Build for ESP32-S3 (PlatformIO, pinned to espressif32@6.12.0 / Arduino core 2.x)
 pio run -e esp32-s3
 
-# Flash ESP32-S3
+# 3. Flash ESP32-S3
 pio run -e esp32-s3 -t upload --upload-port /dev/ttyACM0
 
 # Monitor
 pio device monitor -b 115200
 ```
+
+For release builds the workflow patches `firmware.bin` to QIO flash mode with
+`scripts/fix_qio.py`. After the first USB flash, updates can be installed from
+the **Firmware** page (GitHub release or manual `.bin` upload).
 
 ### Board Settings (platformio.ini)
 
@@ -171,27 +183,50 @@ pio device monitor -b 115200
 
 ## Configuration
 
-Configuration is stored in EEPROM (512 bytes, magic `0x44`) and managed through the **web UI** (http://192.168.4.1).  
+Configuration is stored in EEPROM (512 bytes, magic `0x45`) and managed through the **web UI** (`http://192.168.4.1` in hotspot mode or `http://bambutagger-gateway.local` in station mode). Existing configs from older builds are migrated automatically (hostname defaults to `bambutagger-gateway`).  
 Compile-time defaults live in `src/config.h` — they take effect after a magic-number change or EEPROM reset.
 Changing the EEPROM layout (magic number) clears saved settings; re-enter them via the web UI after flashing.
 
-### Web UI Pages
+### Web UI
 
-| Page | Path | Description |
-|---|---|---|---|
-| Dashboard | `/` | Connection status (Gateway Status + Gateway Identity cards), printer info, access code |
-| Printer | `/config/settings` | Printer host (IP validation on save), access code, serial number, model dropdown (P1S, P1P, P2S, X1C, X1E, A1, A1 Mini, A2L) |
-| WiFi | `/config/wifi` | Station SSID/password (leave blank for AP-only) |
-| Update | `/config/ota` | One-click firmware update from GitHub releases |
+| Page | Hash route | Description |
+|---|---|---|
+| ?bersicht | `#/` | Live status, connected MQTT/camera/FTPS clients, service ports and connection data with copy buttons |
+| Drucker | `#/printer` | Printer host (IP/hostname validation), access code, serial number, model dropdown (P1S, P1P, P2S, X1C, X1E, A1, A1 Mini, A2L) |
+| Netzwerk | `#/network` | WLAN scan, station SSID/password (empty = hotspot only), network hostname (default `bambutagger-gateway`) |
+| Anleitung | `#/guide` | Step-by-step Bambu Studio / OrcaSlicer setup, connection parameters, troubleshooting |
+| Firmware | `#/firmware` | GitHub release check + one-click update, manual OTA `.bin` upload, system log, reboot, factory reset |
+
+The sidebar also offers **Ger?t verbinden** to point the hosted/demo UI at a
+gateway on the network, and `?demo=1` forces the browser demo mode.
+
+#### HTTP API (excerpt)
+
+| Method & path | Description |
+|---|---|
+| `GET /api/meta` | Device info (version, build, chip, MAC, memory) |
+| `GET /api/status` | Live status (network, printer link, client counters, OTA state) |
+| `GET /api/config` | Printer and network config (secrets only as `?Set` flags) |
+| `PUT /api/config/printer` | Save printer host/access code/serial/model (reboots gateway) |
+| `PUT /api/config/wifi` | Save station SSID/password and/or hostname (reboots gateway) |
+| `POST /api/wifi/scan` | Scan nearby WLANs |
+| `GET /api/release` | Check latest GitHub release |
+| `POST /api/update/github` | Download and flash the latest GitHub release |
+| `POST /api/ota` | Manual firmware upload (multipart field `firmware`) |
+| `GET /api/logs` | System log ring buffer (80 lines) |
+| `POST /api/system/reboot` / `POST /api/system/reset` | Reboot / factory reset (`{ "confirm": "RESET" }`) |
+
+Old HTML routes (`/setup`, `/config/settings`, `/config/wifi`, `/config/ota`) redirect to the new SPA routes.
 
 ### Compile-time Defaults (`src/config.h`)
 
 | Setting | Default | Description |
 |---|---|---|
-| `PRINTER_HOST_DFLT` | `bambu-printer.local` | Printer hostname or IP |
+| `PRINTER_HOST_DFLT` | `""` | Printer hostname or IP |
 | `PRINTER_CODE_DFLT` | `12345678` | Printer access code |
 | `PRINTER_SERIAL_DFLT` | `22E8BJ5B0000000` | Real printer serial (upstream MQTT) |
 | `PRINTER_MODEL_DFLT` | `P1S` | Printer model (used for Bambu Studio handshake); options: P1S, P1P, P2S, X1C, X1E, A1, A1 Mini, A2L |
+| `GATEWAY_HOSTNAME_DFLT` | `bambutagger-gateway` | Default network name (mDNS / DHCP / OTA), editable in the web UI |
 | `GATEWAY_AP_SSID` | `BambuTagger-Gateway` | Gateway WiFi name |
 | `GATEWAY_AP_PASS` | `""` (open) | Gateway WiFi password |
 | `MAX_MQTT_CLIENTS` | `8` | Max simultaneous local MQTT clients |
@@ -237,15 +272,19 @@ The gateway provides two ways to connect:
 
 ```
 BambuTagger-Gateway/
-├── platformio.ini              # Build configuration
+├── platformio.ini              # Build configuration (espressif32@6.12.0)
+├── scripts/embed_web.py        # Embeds web/dist gzip-compressed into src/web_assets.*
+├── web/                        # React + TypeScript + Vite web UI
+│   └── src/pages/              # Übersicht, Drucker, Netzwerk, Anleitung, Firmware
 └── src/
-    ├── config.h                # Printer credentials, WiFi, port limits
-    ├── main.cpp                # Entry point, WiFi setup, LED, bridge init
+    ├── config.h                # Printer credentials, WiFi, hostname default, port limits
+    ├── main.cpp                # Entry point, WiFi setup, LED, bridge init, mDNS
+    ├── logbuf.h                # Ring buffer for the web system log
     ├── mqtt_bridge.h/.cpp      # MQTT multiplexer (upstream + downstream + fake printer)
     ├── tcp_proxy.h/.cpp        # Generic TCP forwarder (camera, FTPS)
+    ├── web_assets.h/.cpp       # Generated by scripts/embed_web.py
     └── ui/
-        ├── webconfig.h         # Web UI (dashboard, settings, update) + EEPROM helpers
-        └── logo_png.h          # 28×28 PNG favicon / nav logo
+        └── webconfig.h         # JSON API, OTA, SPA/captive serving, EEPROM config
 ```
 
 ---

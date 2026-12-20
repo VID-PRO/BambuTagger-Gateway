@@ -313,6 +313,14 @@ bool MqttBridge::isConnected() {
   return _upTcp && _pubsub.connected();
 }
 
+int MqttBridge::activeClients() const {
+  int n = 0;
+  for (int i = 0; i < MAX_MQTT_CLIENTS; i++) {
+    if (_clients[i].active) n++;
+  }
+  return n;
+}
+
 MqttStatus MqttBridge::getStatus() {
   if (_upTcp && _pubsub.connected()) return MQTT_UP;
   // Printer is on LAN — unreachable when station WiFi is down
@@ -428,6 +436,7 @@ void MqttBridge::onUpstreamMessage(char *topic, uint8_t *payload, unsigned int l
     for (uint8_t s = 0; s < _clients[i].subCount; s++) {
       if (topicMatchesSub(t, _clients[i].subs[s].topic)) {
         sendPublish(*_clients[i].client, t, payload, len, 0);
+        _forwarded++;
         break;
       }
     }

@@ -1,91 +1,125 @@
 #pragma once
 
+#include <ArduinoJson.h>
 #include <EEPROM.h>
-#include "config.h"
-
-class MqttBridge;
-extern MqttBridge mqtt;
-
-#ifdef ESP32
-#include <WiFi.h>
-#include <WebServer.h>
 #include <HTTPClient.h>
 #include <Update.h>
+#include <WebServer.h>
+#include <WiFi.h>
 #include <WiFiClientSecure.h>
-#else
-#include <ESP8266WiFi.h>
-#include <ESP8266WebServer.h>
-#include <ESP8266HTTPClient.h>
-#include <Updater.h>
-using WebServer = ESP8266WebServer;
-#endif
-#include "mqtt_bridge.h"
-#include "logo_png.h"
+#include <stdio.h>
+#include <string.h>
 
+#include "../config.h"
+#include "../logbuf.h"
+#include "../mqtt_bridge.h"
+#include "../tcp_proxy.h"
+#include "../web_assets.h"
+
+extern MqttBridge mqtt;
+extern TcpProxy camProxy;
+extern TcpProxy ftpsProxy;
+extern char _displayName[];
 
 #define EEPROM_SIZE 512
 #define EEPROM_MAGIC 0x45
 
-extern MqttBridge mqtt;
-extern char _displayName[];
-
 static GatewayConfig _cfg;
 static WebServer _server(80);
 static bool _webconfigActive = false;
+static uint32_t _rebootAt = 0;
 
-// ── shared styles ───────────────────────────────────────────────────────
+struct GwOtaState {
+  bool active = false;
+  bool completed = false;
+  bool ok = false;
+  bool failed = false;
+  char error[96] = "";
+  size_t written = 0;
+  size_t total = 0;
+};
+static GwOtaState _otaUp;
 
-static const char _SITE_STYLE[] PROGMEM = R"(
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:#0d1117;color:#c9d1d9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;min-height:100vh;padding-bottom:28px}
-header{background:#161b22;border-bottom:1px solid #30363d;padding:12px 24px}
-header .logo{display:flex;align-items:center;gap:10px}
-header .logo img{width:28px;height:28px;flex-shrink:0;border-radius:4px}
-header h1{font-size:18px;color:#58a6ff}
-nav{background:#161b22;border-bottom:1px solid #30363d;display:flex;gap:0}
-nav a{padding:10px 20px;color:#8b949e;text-decoration:none;font-size:14px;border-bottom:2px solid transparent;transition:all .2s}
-nav a:hover{color:#c9d1d9}
-nav a.active{color:#58a6ff;border-bottom-color:#58a6ff}
-.wrapper{display:flex;align-items:center;justify-content:center;padding:16px}
-.card{background:#161b22;border:1px solid #30363d;border-radius:6px;padding:28px;width:100%;max-width:480px}
-h2{color:#58a6ff;font-size:.9em;letter-spacing:.05em;text-transform:uppercase;margin:0 0 16px;padding-bottom:4px;border-bottom:1px solid #30363d}
-label{display:block;color:#8b949e;font-size:.8em;margin-bottom:3px}
-input{display:block;width:100%;padding:10px 12px;margin-bottom:10px;background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;font-size:.95em;outline:none;transition:border .2s}
-select{display:block;width:100%;padding:10px 12px;margin-bottom:10px;background:#0d1117;color:#c9d1d9;border:1px solid #30363d;border-radius:6px;font-size:.95em;outline:none;transition:border .2s;cursor:pointer}
-input:focus{border-color:#58a6ff}
-button{display:block;width:100%;padding:13px;margin-top:6px;background:#238636;color:#fff;border:none;border-radius:6px;font-size:1.05em;font-weight:bold;cursor:pointer;transition:background .2s}
-button:hover{background:#2ea043}
-.hint{color:#484f58;font-size:.78em;margin-top:-7px;margin-bottom:10px}
-footer{position:fixed;bottom:0;left:0;right:0;text-align:center;padding:6px;font-size:10px;color:#484f58;background:#0d1117;border-top:1px solid #30363d}
-footer a{color:#484f58;text-decoration:none}
-footer a:hover{color:#c9d1d9}
-)";
+// ── helpers ─────────────────────────────────────────────────────────────────
 
-// ── EEPROM helpers ─────────────────────────────────────────────────────
+static void copyStr(char *dst, size_t dstLen, const char *src) {
+  if (!dst || dstLen == 0) return;
+  if (!src) src = "";
+  strlcpy(dst, src, dstLen);
+}
 
-static void configLoad() {
-  EEPROM.begin(EEPROM_SIZE);
-  EEPROM.get(0, _cfg);
-  if (_cfg.magic != EEPROM_MAGIC) {
-    memset(&_cfg, 0, sizeof(_cfg));
-    _cfg.magic = EEPROM_MAGIC;
-    strlcpy(_cfg.printerHost, PRINTER_HOST_DFLT, sizeof(_cfg.printerHost));
-    strlcpy(_cfg.printerCode, PRINTER_CODE_DFLT, sizeof(_cfg.printerCode));
-    strlcpy(_cfg.printerSerial, PRINTER_SERIAL_DFLT, sizeof(_cfg.printerSerial));
-    char gwSerial[32];
-#if defined(ESP32)
-    uint64_t mac = ESP.getEfuseMac();
-    uint32_t chipId = (uint32_t)(mac >> 24);
-#else
-    uint32_t chipId = ESP.getChipId();
-#endif
-    snprintf(gwSerial, sizeof(gwSerial), "22E8BJ5B%07X", chipId & 0xFFFFFF);
-    strlcpy(_cfg.gatewaySerial, gwSerial, sizeof(_cfg.gatewaySerial));
-    strlcpy(_cfg.printerModel, PRINTER_MODEL_DFLT, sizeof(_cfg.printerModel));
-    _cfg.stationSsid[0] = '\0';
-    _cfg.stationPass[0] = '\0';
+static String trimCopy(const String &s) {
+  int a = 0, b = (int)s.length();
+  while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) a++;
+  while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) b--;
+  return s.substring(a, b);
+}
+
+static bool validHostname(const char *s) {
+  if (!s) return false;
+  size_t n = strlen(s);
+  if (n < 3 || n > 32) return false;
+  if (!((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z'))) return false;
+  for (size_t i = 0; i < n; i++) {
+    char c = s[i];
+    bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-';
+    if (!ok) return false;
   }
-  EEPROM.end();
+  return true;
+}
+
+static bool validPrinterHost(const String &raw) {
+  String host = trimCopy(raw);
+  if (host.length() == 0 || host.length() > 63) return false;
+  bool ipv4Like = true;
+  int dots = 0;
+  for (unsigned int i = 0; i < host.length(); i++) {
+    char c = host[i];
+    if (c == '.') dots++;
+    else if (c < '0' || c > '9') { ipv4Like = false; break; }
+    else if (c == ' ' || c == '/') return false;
+  }
+  if (ipv4Like) {
+    if (dots != 3) return false;
+    int seen = 0, val = 0;
+    for (unsigned int i = 0; i <= host.length(); i++) {
+      char c = (i < host.length()) ? host[i] : '.';
+      if (c >= '0' && c <= '9') {
+        val = val * 10 + (c - '0');
+        if (val > 255) return false;
+      } else if (c == '.') {
+        if (i == 0 || host[i - 1] == '.') return false;
+        seen++;
+        val = 0;
+      }
+    }
+    return seen == 4;
+  }
+  for (unsigned int i = 0; i < host.length(); i++) {
+    char c = host[i];
+    bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.';
+    if (!ok) return false;
+  }
+  return true;
+}
+
+static bool validSerial(const String &raw) {
+  String s = trimCopy(raw);
+  if (s.length() < 3 || s.length() > 31) return false;
+  for (unsigned int i = 0; i < s.length(); i++) {
+    char c = s[i];
+    bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    if (!ok) return false;
+  }
+  return true;
+}
+
+static bool isKnownModel(const String &model) {
+  static const char *models[] = {"P1S", "P1P", "P2S", "X1C", "X1E", "A1", "A1 Mini", "A2L"};
+  for (const char *m : models) {
+    if (model == m) return true;
+  }
+  return false;
 }
 
 static void configSave() {
@@ -95,7 +129,471 @@ static void configSave() {
   EEPROM.end();
 }
 
-// ── version helpers ────────────────────────────────────────────────────
+static void configLoad() {
+  EEPROM.begin(EEPROM_SIZE);
+  EEPROM.get(0, _cfg);
+  bool dirty = false;
+  if (_cfg.magic != EEPROM_MAGIC) {
+    memset(&_cfg, 0, sizeof(_cfg));
+    _cfg.magic = EEPROM_MAGIC;
+    copyStr(_cfg.printerHost, sizeof(_cfg.printerHost), PRINTER_HOST_DFLT);
+    copyStr(_cfg.printerCode, sizeof(_cfg.printerCode), PRINTER_CODE_DFLT);
+    copyStr(_cfg.printerSerial, sizeof(_cfg.printerSerial), PRINTER_SERIAL_DFLT);
+    copyStr(_cfg.printerModel, sizeof(_cfg.printerModel), PRINTER_MODEL_DFLT);
+#if defined(ESP32)
+    uint64_t mac = ESP.getEfuseMac();
+    uint32_t chipId = (uint32_t)(mac >> 24);
+#else
+    uint32_t chipId = ESP.getChipId();
+#endif
+    char gwSerial[32];
+    snprintf(gwSerial, sizeof(gwSerial), "22E8BJ5B%07X", chipId & 0xFFFFFF);
+    copyStr(_cfg.gatewaySerial, sizeof(_cfg.gatewaySerial), gwSerial);
+    _cfg.stationSsid[0] = '\0';
+    _cfg.stationPass[0] = '\0';
+    _cfg.hostname[0] = '\0';
+    dirty = true;
+  }
+  EEPROM.end();
+
+  // Sanitize, also migrating configs written before the hostname field existed.
+  _cfg.printerHost[sizeof(_cfg.printerHost) - 1] = '\0';
+  _cfg.printerCode[sizeof(_cfg.printerCode) - 1] = '\0';
+  _cfg.printerSerial[sizeof(_cfg.printerSerial) - 1] = '\0';
+  _cfg.gatewaySerial[sizeof(_cfg.gatewaySerial) - 1] = '\0';
+  _cfg.printerModel[sizeof(_cfg.printerModel) - 1] = '\0';
+  _cfg.stationSsid[sizeof(_cfg.stationSsid) - 1] = '\0';
+  _cfg.stationPass[sizeof(_cfg.stationPass) - 1] = '\0';
+  _cfg.hostname[sizeof(_cfg.hostname) - 1] = '\0';
+
+  if (_cfg.gatewaySerial[0] == '\0') {
+#if defined(ESP32)
+    uint64_t mac = ESP.getEfuseMac();
+    uint32_t chipId = (uint32_t)(mac >> 24);
+#else
+    uint32_t chipId = ESP.getChipId();
+#endif
+    char gwSerial[32];
+    snprintf(gwSerial, sizeof(gwSerial), "22E8BJ5B%07X", chipId & 0xFFFFFF);
+    copyStr(_cfg.gatewaySerial, sizeof(_cfg.gatewaySerial), gwSerial);
+    dirty = true;
+  }
+  if (!isKnownModel(String(_cfg.printerModel))) {
+    copyStr(_cfg.printerModel, sizeof(_cfg.printerModel), PRINTER_MODEL_DFLT);
+    dirty = true;
+  }
+  if (!validHostname(_cfg.hostname)) {
+    copyStr(_cfg.hostname, sizeof(_cfg.hostname), GATEWAY_HOSTNAME_DFLT);
+    dirty = true;
+  } else {
+    for (char *p = _cfg.hostname; *p; p++) {
+      if (*p >= 'A' && *p <= 'Z') *p = (char)(*p - 'A' + 'a');
+    }
+  }
+  if (dirty) configSave();
+}
+
+static void configReset() {
+  EEPROM.begin(EEPROM_SIZE);
+  for (int i = 0; i < EEPROM_SIZE; i++) EEPROM.write(i, 0);
+  EEPROM.commit();
+  EEPROM.end();
+}
+
+// ── HTTP helpers ────────────────────────────────────────────────────────────
+
+static void addCommonHeaders() {
+  _server.sendHeader("Access-Control-Allow-Origin", "*");
+  _server.sendHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+  _server.sendHeader("Access-Control-Allow-Headers", "Content-Type");
+}
+
+static void sendJson(int code, const JsonDocument &doc) {
+  String out;
+  serializeJson(doc, out);
+  addCommonHeaders();
+  _server.sendHeader("Cache-Control", "no-store");
+  _server.send(code, "application/json; charset=utf-8", out);
+}
+
+static void sendError(int code, const char *msg) {
+  JsonDocument doc;
+  doc["error"] = msg ? msg : "Fehler";
+  sendJson(code, doc);
+}
+
+static bool readJsonBody(JsonDocument &doc, String &err) {
+  if (!_server.hasArg("plain")) {
+    err = "Leerer Request-Body";
+    return false;
+  }
+  DeserializationError e = deserializeJson(doc, _server.arg("plain"));
+  if (e) {
+    err = "Ungültiges JSON";
+    return false;
+  }
+  return true;
+}
+
+static void scheduleReboot(uint32_t delayMs) {
+  _rebootAt = millis() + delayMs;
+  if (_rebootAt == 0) _rebootAt = 1;
+}
+
+// ── JSON builders ───────────────────────────────────────────────────────────
+
+static void addMetaJson(JsonObject o) {
+  o["name"] = "BambuTagger-Gateway";
+  o["version"] = VERSION;
+  o["build"] = String(__DATE__) + " " + __TIME__;
+  o["chip"] = String(ESP.getChipModel()) + " rev " + String((int)ESP.getChipRevision());
+  o["mac"] = WiFi.macAddress();
+  o["uptimeSec"] = (uint32_t)(millis() / 1000UL);
+  o["heapFree"] = (uint32_t)ESP.getFreeHeap();
+  o["heapTotal"] = (uint32_t)ESP.getHeapSize();
+  o["psramFree"] = (uint32_t)ESP.getFreePsram();
+  o["psramTotal"] = (uint32_t)ESP.getPsramSize();
+  o["flashUsed"] = (uint32_t)ESP.getSketchSize();
+  o["flashTotal"] = (uint32_t)(ESP.getSketchSize() + ESP.getFreeSketchSpace());
+}
+
+static void fillConfigJson(const GatewayConfig &cfg, JsonDocument &doc) {
+  JsonObject root = doc.to<JsonObject>();
+  JsonObject p = root["printer"].to<JsonObject>();
+  p["host"] = cfg.printerHost;
+  p["serial"] = cfg.printerSerial;
+  p["model"] = cfg.printerModel;
+  p["accessCodeSet"] = cfg.printerCode[0] != '\0';
+
+  JsonObject w = root["wifi"].to<JsonObject>();
+  w["ssid"] = cfg.stationSsid;
+  w["passSet"] = cfg.stationPass[0] != '\0';
+  w["hostname"] = cfg.hostname;
+}
+
+static const char *wifiModeName(wifi_mode_t mode) {
+  switch (mode) {
+    case WIFI_STA: return "sta";
+    case WIFI_AP: return "ap";
+    case WIFI_AP_STA: return "ap_sta";
+    default: return "offline";
+  }
+}
+
+static const char *printerLinkName() {
+  if (!WiFi.isConnected() || strlen(_cfg.printerHost) == 0) return "disconnected";
+  switch (mqtt.getStatus()) {
+    case MQTT_UP: return "connected";
+    case MQTT_TRYING: return "connecting";
+    default: return "disconnected";
+  }
+}
+
+static void fillStatusJson(JsonDocument &doc) {
+  JsonObject root = doc.to<JsonObject>();
+  JsonObject meta = root["meta"].to<JsonObject>();
+  addMetaJson(meta);
+
+  wifi_mode_t mode = WiFi.getMode();
+  bool staUp = WiFi.isConnected();
+  bool apActive = (mode == WIFI_AP || mode == WIFI_AP_STA);
+  JsonObject net = root["network"].to<JsonObject>();
+  net["mode"] = wifiModeName(mode);
+  net["staConnected"] = staUp;
+  net["ssid"] = staUp ? WiFi.SSID() : "";
+  net["ip"] = staUp ? WiFi.localIP().toString() : "";
+  net["rssi"] = staUp ? (int)WiFi.RSSI() : 0;
+  net["hostname"] = _cfg.hostname;
+  net["apActive"] = apActive;
+  net["apSsid"] = GATEWAY_AP_SSID;
+  net["apIp"] = apActive ? WiFi.softAPIP().toString() : "";
+  net["apClients"] = apActive ? (int)WiFi.softAPgetStationNum() : 0;
+  net["stationConfigured"] = strlen(_cfg.stationSsid) > 0;
+
+  const char *link = printerLinkName();
+  JsonObject gw = root["gateway"].to<JsonObject>();
+  gw["printerLink"] = link;
+  gw["printerConfigured"] = strlen(_cfg.printerHost) > 0;
+  gw["gatewaySerial"] = _cfg.gatewaySerial;
+  gw["displayName"] = _displayName;
+  gw["printerModel"] = _cfg.printerModel;
+  gw["fakePrinter"] = strcmp(link, "connected") != 0;
+  gw["mqttClients"] = mqtt.activeClients();
+  gw["mqttMessages"] = mqtt.forwardedMessages();
+  gw["camClients"] = camProxy.activeClients();
+  gw["ftpsClients"] = ftpsProxy.activeClients();
+  gw["maxMqttClients"] = MAX_MQTT_CLIENTS;
+  gw["maxTcpClients"] = MAX_TCP_CLIENTS;
+
+  JsonObject ota = root["ota"].to<JsonObject>();
+  ota["active"] = _otaUp.active;
+  ota["progress"] = (_otaUp.active && _otaUp.total > 0) ? (int)(_otaUp.written * 100 / _otaUp.total) : 0;
+  ota["error"] = _otaUp.error;
+}
+
+// ── API handlers ────────────────────────────────────────────────────────────
+
+static void handleMeta() {
+  JsonDocument doc;
+  JsonObject o = doc.to<JsonObject>();
+  addMetaJson(o);
+  sendJson(200, doc);
+}
+
+static void handleStatus() {
+  JsonDocument doc;
+  fillStatusJson(doc);
+  sendJson(200, doc);
+}
+
+static void handleGetConfig() {
+  JsonDocument doc;
+  fillConfigJson(_cfg, doc);
+  sendJson(200, doc);
+}
+
+static void handleLogs() {
+  LogRec recs[80];
+  size_t n = logSnapshot(recs, 80);
+  JsonDocument doc;
+  // Build the JSON lines before the local records go out of scope.
+  JsonArray lines = doc["lines"].to<JsonArray>();
+  for (size_t i = 0; i < n; i++) {
+    JsonObject l = lines.add<JsonObject>();
+    l["t"] = (double)recs[i].ms / 1000.0;
+    char lvl[2] = {recs[i].level, 0};
+    l["level"] = lvl;
+    l["msg"] = recs[i].msg;
+  }
+  sendJson(200, doc);
+}
+
+static void handlePutPrinter() {
+  JsonDocument body;
+  String err;
+  if (!readJsonBody(body, err)) return sendError(400, err.c_str());
+  if (!body.is<JsonObject>()) return sendError(400, "Ungültiger Request");
+
+  String host = trimCopy(String(body["host"] | ""));
+  String serial = trimCopy(String(body["serial"] | ""));
+  String model = trimCopy(String(body["model"] | ""));
+  String code = trimCopy(String(body["accessCode"] | ""));
+
+  if (!validPrinterHost(host)) return sendError(400, "Ungültige Drucker-Adresse. Bitte IPv4 oder Hostname angeben.");
+  if (!validSerial(serial)) return sendError(400, "Ungültige Seriennummer (3–31 Zeichen, nur Buchstaben und Ziffern).");
+  if (!isKnownModel(model)) return sendError(400, "Unbekanntes Druckermodell.");
+  if (code.length() > 31) return sendError(400, "Der Zugangscode ist zu lang.");
+
+  bool changed = false;
+  if (strcmp(_cfg.printerHost, host.c_str()) != 0) { copyStr(_cfg.printerHost, sizeof(_cfg.printerHost), host.c_str()); changed = true; }
+  if (strcmp(_cfg.printerSerial, serial.c_str()) != 0) { copyStr(_cfg.printerSerial, sizeof(_cfg.printerSerial), serial.c_str()); changed = true; }
+  if (strcmp(_cfg.printerModel, model.c_str()) != 0) { copyStr(_cfg.printerModel, sizeof(_cfg.printerModel), model.c_str()); changed = true; }
+  if (code.length() > 0 && strcmp(_cfg.printerCode, code.c_str()) != 0) { copyStr(_cfg.printerCode, sizeof(_cfg.printerCode), code.c_str()); changed = true; }
+
+  configSave();
+  logAdd('I', "Druckerkonfiguration gespeichert (Host %s, Modell %s)", _cfg.printerHost, _cfg.printerModel);
+  if (changed) scheduleReboot(900);
+
+  JsonDocument resp, cfgDoc;
+  fillConfigJson(_cfg, cfgDoc);
+  resp["config"] = cfgDoc;
+  resp["rebootRequired"] = changed;
+  sendJson(200, resp);
+}
+
+static void handlePutWifi() {
+  JsonDocument body;
+  String err;
+  if (!readJsonBody(body, err)) return sendError(400, err.c_str());
+  if (!body.is<JsonObject>()) return sendError(400, "Ungültiger Request");
+
+  char newSsid[32];
+  char newPass[64];
+  char newHost[32];
+  copyStr(newSsid, sizeof(newSsid), _cfg.stationSsid);
+  copyStr(newPass, sizeof(newPass), _cfg.stationPass);
+  copyStr(newHost, sizeof(newHost), _cfg.hostname);
+  bool change = false;
+
+  if (body["ssid"].is<const char *>()) {
+    String ssid = String(body["ssid"].as<const char *>());
+    if (ssid.length() > 32) return sendError(400, "Der WLAN-Name darf maximal 32 Zeichen lang sein.");
+    if (strcmp(newSsid, ssid.c_str()) != 0) {
+      copyStr(newSsid, sizeof(newSsid), ssid.c_str());
+      change = true;
+    }
+  }
+  if (body["pass"].is<const char *>()) {
+    const char *pass = body["pass"].as<const char *>();
+    if (pass[0] != '\0') {
+      if (strlen(pass) > 64) return sendError(400, "Das WLAN-Passwort ist zu lang.");
+      if (strcmp(newPass, pass) != 0) {
+        copyStr(newPass, sizeof(newPass), pass);
+        change = true;
+      }
+    }
+  }
+  if (body["hostname"].is<const char *>()) {
+    String hn = trimCopy(String(body["hostname"].as<const char *>()));
+    if (hn.length() == 0) return sendError(400, "Der Hostname darf nicht leer sein.");
+    if (!validHostname(hn.c_str())) {
+      return sendError(400, "Ungültiger Hostname: 3–32 Zeichen, nur Buchstaben, Ziffern und Bindestriche, Beginn mit einem Buchstaben.");
+    }
+    hn.toLowerCase();
+    if (strcmp(newHost, hn.c_str()) != 0) {
+      copyStr(newHost, sizeof(newHost), hn.c_str());
+      change = true;
+    }
+  }
+
+  if (!change) {
+    JsonDocument resp, cfgDoc;
+    fillConfigJson(_cfg, cfgDoc);
+    resp["config"] = cfgDoc;
+    resp["rebootRequired"] = false;
+    return sendJson(200, resp);
+  }
+
+  copyStr(_cfg.stationSsid, sizeof(_cfg.stationSsid), newSsid);
+  copyStr(_cfg.stationPass, sizeof(_cfg.stationPass), newPass);
+  copyStr(_cfg.hostname, sizeof(_cfg.hostname), newHost);
+  configSave();
+  logAdd('I', "Netzwerkkonfiguration gespeichert (SSID=%s, Hostname=%s)", _cfg.stationSsid[0] ? _cfg.stationSsid : "nur Hotspot", _cfg.hostname);
+  scheduleReboot(900);
+
+  JsonDocument resp, cfgDoc;
+  fillConfigJson(_cfg, cfgDoc);
+  resp["config"] = cfgDoc;
+  resp["rebootRequired"] = true;
+  sendJson(200, resp);
+}
+
+struct WifiScanItem {
+  char ssid[33];
+  int rssi;
+  int auth;
+  int channel;
+};
+
+static void handleWifiScan() {
+  JsonDocument doc;
+  JsonArray arr = doc["networks"].to<JsonArray>();
+  int n = WiFi.scanNetworks(false, true);
+  WifiScanItem items[32];
+  size_t count = 0;
+  for (int i = 0; i < n; i++) {
+    String ssid = WiFi.SSID(i);
+    if (ssid.length() == 0 || ssid.length() > 32) continue;
+    int rssi = WiFi.RSSI(i);
+    int found = -1;
+    for (size_t k = 0; k < count; k++) {
+      if (strcmp(items[k].ssid, ssid.c_str()) == 0) { found = (int)k; break; }
+    }
+    if (found >= 0) {
+      if (rssi > items[found].rssi) items[found].rssi = rssi;
+      continue;
+    }
+    if (count >= 32) continue;
+    WifiScanItem &it = items[count++];
+    memset(&it, 0, sizeof(it));
+    strlcpy(it.ssid, ssid.c_str(), sizeof(it.ssid));
+    it.rssi = rssi;
+    it.auth = (int)WiFi.encryptionType(i);
+    it.channel = WiFi.channel(i);
+  }
+  WiFi.scanDelete();
+  for (size_t i = 1; i < count; i++) {
+    WifiScanItem key = items[i];
+    int j = (int)i - 1;
+    while (j >= 0 && items[j].rssi < key.rssi) { items[j + 1] = items[j]; j--; }
+    items[j + 1] = key;
+  }
+  for (size_t i = 0; i < count; i++) {
+    JsonObject o = arr.add<JsonObject>();
+    o["ssid"] = items[i].ssid;
+    o["rssi"] = items[i].rssi;
+    o["auth"] = items[i].auth;
+    o["channel"] = items[i].channel;
+  }
+  sendJson(200, doc);
+}
+
+// ── OTA (upload) ────────────────────────────────────────────────────────────
+
+static void failOta(const char *msg) {
+  if (msg && msg[0]) strlcpy(_otaUp.error, msg, sizeof(_otaUp.error));
+  else strlcpy(_otaUp.error, "Update fehlgeschlagen", sizeof(_otaUp.error));
+  _otaUp.failed = true;
+  _otaUp.ok = false;
+  _otaUp.active = false;
+  logAdd('E', "OTA fehlgeschlagen: %s", _otaUp.error);
+}
+
+static void handleOtaUpload() {
+  HTTPUpload &up = _server.upload();
+  switch (up.status) {
+    case UPLOAD_FILE_START: {
+      memset(&_otaUp, 0, sizeof(_otaUp));
+      _otaUp.active = true;
+      int contentLen = _server.clientContentLength();
+      _otaUp.total = contentLen > 600 ? (size_t)contentLen - 400 : 0;
+      if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
+        failOta(Update.errorString());
+        return;
+      }
+      logAdd('I', "OTA-Upload gestartet (%d Bytes)", contentLen);
+      break;
+    }
+    case UPLOAD_FILE_WRITE: {
+      if (!_otaUp.active || _otaUp.failed) return;
+      size_t written = Update.write(up.buf, up.currentSize);
+      if (written != up.currentSize) {
+        Update.abort();
+        failOta(Update.errorString());
+        return;
+      }
+      _otaUp.written += written;
+      break;
+    }
+    case UPLOAD_FILE_END: {
+      _otaUp.completed = true;
+      if (_otaUp.failed) { Update.abort(); _otaUp.active = false; return; }
+      if (_otaUp.written == 0) { Update.abort(); failOta("Die Firmware-Datei ist leer."); return; }
+      if (!Update.end(true)) { failOta(Update.errorString()); return; }
+      _otaUp.active = false;
+      _otaUp.ok = true;
+      logAdd('I', "OTA-Abbild geprüft und geschrieben (%u Bytes)", (unsigned)_otaUp.written);
+      break;
+    }
+    case UPLOAD_FILE_ABORTED: {
+      _otaUp.completed = true;
+      Update.abort();
+      if (!_otaUp.failed) failOta("Upload wurde abgebrochen.");
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+static void handleOtaPost() {
+  if (!_otaUp.completed) return sendError(400, "Keine Firmware-Datei empfangen.");
+  bool ok = _otaUp.ok;
+  char err[96];
+  strlcpy(err, _otaUp.error, sizeof(err));
+  _otaUp.completed = false;
+  if (!ok) {
+    if (err[0] == '\0') strlcpy(err, "Update fehlgeschlagen", sizeof(err));
+    return sendError(400, err);
+  }
+  JsonDocument doc;
+  doc["ok"] = true;
+  sendJson(200, doc);
+  logAdd('I', "OTA erfolgreich – Neustart in 1,2 s");
+  scheduleReboot(1200);
+}
+
+// ── GitHub release update ───────────────────────────────────────────────────
 
 static int compareVersions(const String &a, const String &b) {
   int ma = 0, mi = 0, pa = 0;
@@ -115,15 +613,12 @@ static String fetchLatestVersion() {
   WiFiClientSecure client;
   client.setInsecure();
   client.setTimeout(5000);
-
   HTTPClient http;
   http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
   http.setTimeout(10000);
   http.setUserAgent(F("BambuTagger-Gateway"));
-
   http.begin(client, F("https://api.github.com/repos/VID-PRO/BambuTagger-Gateway/releases/latest"));
   int code = http.GET();
-
   String version;
   if (code == 200) {
     String body = http.getString();
@@ -139,75 +634,254 @@ static String fetchLatestVersion() {
   return version;
 }
 
-// ── page builder helper ────────────────────────────────────────────────
-
-static String buildPage(const char *tmpl1, const char *tmpl2) {
-  String page = FPSTR(tmpl1);
-  page += FPSTR(_SITE_STYLE);
-  page += FPSTR(tmpl2);
-  return page;
+static void handleApiRelease() {
+  String tag;
+  bool canCheck = (strlen(_cfg.stationSsid) > 0) && WiFi.isConnected();
+  if (canCheck) tag = fetchLatestVersion();
+  JsonDocument doc;
+  if (tag.length() == 0) {
+    doc["tag"] = "?";
+    doc["update"] = false;
+  } else {
+    doc["tag"] = tag;
+    doc["update"] = compareVersions(tag, VERSION) > 0;
+  }
+  sendJson(200, doc);
 }
 
-// ── page files ──────────────────────────────────────────────────────────
+static void handleUpdateFromGithub() {
+  bool canCheck = (strlen(_cfg.stationSsid) > 0) && WiFi.isConnected();
+  if (!canCheck) return sendError(400, "WLAN nicht verbunden – GitHub-Update nicht möglich.");
+  _otaUp.error[0] = '\0';
+  String latest = fetchLatestVersion();
+  if (latest.length() == 0) return sendError(502, "GitHub-Release konnte nicht abgefragt werden.");
+  if (compareVersions(latest, VERSION) <= 0) {
+    char msg[96];
+    snprintf(msg, sizeof(msg), "Bereits aktuell (v%s).", VERSION);
+    return sendError(400, msg);
+  }
 
-#include "page_dashboard.h"
-#include "page_settings.h"
-#include "page_wifi.h"
-#include "page_ota.h"
-#include "page_saved.h"
-#include "page_cert.h"
-#include "page_setup.h"
+  JsonDocument doc;
+  doc["ok"] = true;
+  doc["tag"] = latest.c_str();
+  sendJson(200, doc);
+  _server.client().flush();
+  _server.client().stop();
+  delay(100);
 
-// ── handlers ───────────────────────────────────────────────────────────
+  logAdd('I', "GitHub-Update %s wird geladen", latest.c_str());
+  WiFiClientSecure client;
+  client.setInsecure();
+  client.setTimeout(10000);
+  HTTPClient http;
+  http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
+  http.setTimeout(30000);
+  http.setUserAgent(F("BambuTagger-Gateway"));
+  http.begin(client, F("https://github.com/VID-PRO/BambuTagger-Gateway/releases/latest/download/firmware.bin"));
+  int code = http.GET();
+  String failMsg;
+  if (code != 200) {
+    failMsg = String("GitHub-Download fehlgeschlagen (HTTP ") + String(code) + ")";
+  } else {
+    int len = http.getSize();
+    if (len <= 0) {
+      failMsg = "Release-Datei hat keine gültige Größe.";
+    } else if (!Update.begin((size_t)len)) {
+      failMsg = String("OTA konnte nicht gestartet werden: ") + Update.errorString();
+    } else {
+      WiFiClient *stream = http.getStreamPtr();
+      size_t written = 0;
+      uint8_t buf[256];
+      unsigned long lastData = millis();
+      while (written < (size_t)len) {
+        int avail = stream->available();
+        if (avail > 0) {
+          int rd = stream->readBytes(buf, min(avail, (int)sizeof(buf)));
+          size_t w = Update.write(buf, rd);
+          if (w != (size_t)rd) {
+            failMsg = String("Schreibfehler: ") + Update.errorString();
+            break;
+          }
+          written += rd;
+          lastData = millis();
+        } else {
+          if (millis() - lastData > 20000) {
+            failMsg = "Zeitüberschreitung beim Download.";
+            break;
+          }
+          delay(1);
+        }
+      }
+      if (failMsg.length() == 0 && written != (size_t)len) failMsg = "Download unvollständig.";
+      if (failMsg.length() == 0) {
+        if (!Update.end(true)) failMsg = String("Update fehlgeschlagen: ") + Update.errorString();
+      } else {
+        Update.abort();
+      }
+    }
+  }
+  http.end();
+  if (failMsg.length() == 0) {
+    logAdd('I', "GitHub-Update erfolgreich – Neustart");
+    delay(500);
+    _rebootAt = millis() + 100;
+    if (_rebootAt == 0) _rebootAt = 1;
+  } else {
+    strlcpy(_otaUp.error, failMsg.c_str(), sizeof(_otaUp.error));
+    logAdd('E', "%s", failMsg.c_str());
+  }
+}
+
+// ── System ──────────────────────────────────────────────────────────────────
+
+static void handleReboot() {
+  JsonDocument doc;
+  doc["ok"] = true;
+  sendJson(200, doc);
+  logAdd('I', "Neustart über Web-Oberfläche");
+  scheduleReboot(700);
+}
+
+static void handleReset() {
+  JsonDocument body;
+  String err;
+  if (!readJsonBody(body, err)) return sendError(400, err.c_str());
+  const char *confirm = body["confirm"] | "";
+  if (strcmp(confirm, "RESET") != 0) return sendError(400, "Bitte mit RESET bestätigen.");
+  logAdd('W', "Werkseinstellungen wiederhergestellt");
+  configReset();
+  JsonDocument doc;
+  doc["ok"] = true;
+  sendJson(200, doc);
+  scheduleReboot(900);
+}
+
+static void handleCaPem() {
+  _server.send(200, "application/x-pem-file", mqtt.getTlsCert());
+}
+
+// ── static assets / SPA fallback / captive portal ───────────────────────────
+
+static void serveAsset(const WebAsset *asset) {
+  addCommonHeaders();
+  _server.sendHeader("Content-Encoding", "gzip");
+  _server.sendHeader("Vary", "Accept-Encoding");
+  _server.sendHeader("Cache-Control", "no-cache");
+  _server.send_P(200, asset->content_type, (const char *)asset->data, asset->length);
+}
+
+static bool isCaptiveProbe(const String &uri) {
+  static const char *probes[] = {"/generate_204", "/gen_204", "/hotspot-detect.html", "/library/test/success.html",
+                                 "/connecttest.txt", "/ncsi.txt", "/fwlink", "/redirect", "/canonical.html",
+                                 "/success.txt", "/mobile/status.php"};
+  for (const char *p : probes) {
+    if (uri == p) return true;
+  }
+  return false;
+}
 
 static void handleNotFound() {
-  String loc;
-  if (WiFi.getMode() == WIFI_AP) {
-    loc = "http://" + WiFi.softAPIP().toString();
-  } else {
-    loc = "http://" + WiFi.localIP().toString();
+  String uri = _server.uri();
+  if (_server.method() == HTTP_OPTIONS) {
+    addCommonHeaders();
+    _server.send(204, "text/plain", "");
+    return;
   }
-  _server.sendHeader("Location", loc, true);
-  _server.send(302, "text/html",
-    "<html><body><a href=\"" + loc + "\">Continue</a></body></html>");
+  if (uri.startsWith("/api/")) {
+    sendError(404, "Unbekannter API-Endpunkt");
+    return;
+  }
+  if (_server.method() != HTTP_GET && _server.method() != HTTP_HEAD) {
+    addCommonHeaders();
+    _server.send(405, "text/plain", "Method Not Allowed");
+    return;
+  }
+  if (isCaptiveProbe(uri)) {
+    wifi_mode_t mode = WiFi.getMode();
+    bool apActive = (mode == WIFI_AP || mode == WIFI_AP_STA);
+    if (apActive) {
+      _server.sendHeader("Location", String("http://") + WiFi.softAPIP().toString() + "/", true);
+      _server.send(302, "text/plain", "");
+    } else {
+      _server.send(204, "text/plain", "");
+    }
+    return;
+  }
+  const WebAsset *asset = webAssetFind(uri.c_str());
+  if (asset) {
+    serveAsset(asset);
+    return;
+  }
+  int slash = uri.lastIndexOf('/');
+  String last = slash >= 0 ? uri.substring(slash + 1) : uri;
+  if (last.indexOf('.') >= 0) {
+    addCommonHeaders();
+    _server.send(404, "text/plain", "Not found");
+    return;
+  }
+  const WebAsset *index = webAssetFind("/");
+  if (index) {
+    serveAsset(index);
+    return;
+  }
+  addCommonHeaders();
+  _server.send(404, "text/plain", "Not found");
 }
 
-static void handleLogo() {
-  _server.sendHeader("Cache-Control", "max-age=86400");
-  _server.send_P(200, "image/png", (const char*)logo_png, sizeof(logo_png));
-}
-
-// ── Public API ─────────────────────────────────────────────────────────
+// ── Public API ──────────────────────────────────────────────────────────────
 
 inline void webconfigInit() {
   configLoad();
 }
 
 inline void webconfigBegin() {
-  _server.on("/", handleRoot);
-  _server.on("/Logo/bambutagger.png", handleLogo);
-  _server.on("/cert", handleCert);
-  _server.on("/ca.pem", handleCaPem);
-  _server.on("/config", []() {
-    _server.sendHeader("Location", "/config/settings", true);
+  _server.on("/api/meta", HTTP_GET, handleMeta);
+  _server.on("/api/status", HTTP_GET, handleStatus);
+  _server.on("/api/config", HTTP_GET, handleGetConfig);
+  _server.on("/api/logs", HTTP_GET, handleLogs);
+  _server.on("/api/release", HTTP_GET, handleApiRelease);
+
+  _server.on("/api/config/printer", HTTP_PUT, handlePutPrinter);
+  _server.on("/api/config/wifi", HTTP_PUT, handlePutWifi);
+  _server.on("/api/wifi/scan", HTTP_POST, handleWifiScan);
+  _server.on("/api/update/github", HTTP_POST, handleUpdateFromGithub);
+  _server.on("/api/ota", HTTP_POST, handleOtaPost, handleOtaUpload);
+  _server.on("/api/system/reboot", HTTP_POST, handleReboot);
+  _server.on("/api/system/reset", HTTP_POST, handleReset);
+  _server.on("/ca.pem", HTTP_GET, handleCaPem);
+
+  // Old HTML routes → new SPA hash routes (bookmarks keep working).
+  _server.on("/setup", HTTP_GET, []() {
+    _server.sendHeader("Location", "/#/guide", true);
     _server.send(302, "text/plain", "");
   });
-  _server.on("/config/settings", handleSettings);
-  _server.on("/config/wifi", handleWifi);
-  _server.on("/setup", handleSetup);
-  _server.on("/config/ota", handleOta);
-  _server.on("/api/release", handleApiRelease);
-  _server.on("/update/github", handleUpdateFromGithub);
-  _server.on("/save", HTTP_POST, handleSave);
+  _server.on("/config/settings", HTTP_GET, []() {
+    _server.sendHeader("Location", "/#/printer", true);
+    _server.send(302, "text/plain", "");
+  });
+  _server.on("/config/wifi", HTTP_GET, []() {
+    _server.sendHeader("Location", "/#/network", true);
+    _server.send(302, "text/plain", "");
+  });
+  _server.on("/config/ota", HTTP_GET, []() {
+    _server.sendHeader("Location", "/#/firmware", true);
+    _server.send(302, "text/plain", "");
+  });
   _server.onNotFound(handleNotFound);
 
   _server.begin();
   _webconfigActive = true;
+  logAdd('I', "Webserver gestartet (Web-Build %s)", WEB_BUILD_ID);
 }
 
 inline void webconfigLoop() {
   if (_webconfigActive) {
     _server.handleClient();
+  }
+  if (_rebootAt != 0 && (int32_t)(millis() - _rebootAt) >= 0) {
+    _rebootAt = 0;
+    delay(60);
+    ESP.restart();
   }
 }
 

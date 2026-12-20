@@ -40,6 +40,8 @@ public:
   void loop();
   bool isConnected();
   MqttStatus getStatus();
+  int activeClients() const;
+  unsigned long forwardedMessages() const { return _forwarded; }
 
   // TLS certificate PEM (for web UI download)
   const char *getTlsCert();
@@ -60,6 +62,7 @@ private:
   WiFiServer _tlsServer;
   MqttClientCtx _clients[MAX_MQTT_CLIENTS];
   unsigned long _lastReconnect;
+  unsigned long _forwarded = 0;
   GatewayConfig *_cfg;
 
 #ifdef ESP32

@@ -13,6 +13,7 @@
 #endif
 
 #include "config.h"
+#include "logbuf.h"
 #include "ui/webconfig.h"
 #include "mqtt_bridge.h"
 #include "tcp_proxy.h"
@@ -166,12 +167,14 @@ static void startAP(uint8_t mode = WIFI_AP_STA) {
   delay(100);
   if (!WiFi.softAP("BambuTagger-Gateway")) {
     Serial.println("AP FAILED");
+    logAdd('E', "Hotspot konnte nicht gestartet werden");
     return;
   }
   Serial.printf("AP: %s  IP: %s  mode: %d\n",
     "BambuTagger-Gateway",
     WiFi.softAPIP().toString().c_str(),
     WiFi.getMode());
+  logAdd('I', "Hotspot aktiv: %s @ %s", GATEWAY_AP_SSID, WiFi.softAPIP().toString().c_str());
 }
 
 static void manageAP() {
@@ -237,15 +240,17 @@ void setup() {
   // Load config first (EEPROM only, no lwIP needed)
   webconfigInit();
   GatewayConfig *cfg = webconfigGetConfig();
+  logAdd('I', "BambuTagger-Gateway %s startet (Hostname %s)", VERSION, cfg->hostname);
 
   // Start WiFi in AP or AP+STA mode depending on whether station is configured.
+  WiFi.setHostname(cfg->hostname);
   if (strlen(cfg->stationSsid) > 0) {
     startAP(WIFI_AP_STA);
     Serial.printf("Connecting to WiFi: %s\n", cfg->stationSsid);
     WiFi.begin(cfg->stationSsid, cfg->stationPass);
   } else {
     startAP();
-    Serial.println("No station configured — AP only");
+    Serial.println("No station configured – AP only");
   }
 
   // Now start TCP servers (lwIP is initialized by WiFi in either mode)
@@ -274,9 +279,10 @@ void setup() {
 }
 
 static void startStationServices(GatewayConfig *cfg) {
-  Serial.printf("Station connected — IP: %s  heap: %u\n",
+  Serial.printf("Station connected – IP: %s  heap: %u\n",
     WiFi.localIP().toString().c_str(), ESP.getFreeHeap());
   Serial.printf("Web UI at http://%s\n", WiFi.localIP().toString().c_str());
+  logAdd('I', "WLAN verbunden: %s (%s)", cfg->stationSsid, WiFi.localIP().toString().c_str());
 
   delay(500);
   // Rebind servers after WiFi mode switch (AP → STA) ensures listeners
@@ -300,23 +306,30 @@ static void startStationServices(GatewayConfig *cfg) {
 
   Serial.printf("After SSDP — heap: %u\n", ESP.getFreeHeap());
 
-  char mdnsName[64];
-  // Printer-like hostname: 3DP-<first 3 of gateway id>-<last 3 of gateway id>
+  char printerName[64];
+  // Printer-like identity for the SSDP/mDNS printer advertisement:
+  // 3DP-<first 3 of gateway id>-<last 3 of gateway id>
   size_t gwl = strlen(cfg->gatewaySerial);
-  snprintf(mdnsName, sizeof(mdnsName), "3DP-%.3s-%.3s",
+  snprintf(printerName, sizeof(printerName), "3DP-%.3s-%.3s",
     cfg->gatewaySerial,
     gwl >= 3 ? cfg->gatewaySerial + gwl - 3 : cfg->gatewaySerial);
-  strlcpy(_displayName, mdnsName, sizeof(_displayName));
-  if (MDNS.begin(mdnsName)) {
+  strlcpy(_displayName, printerName, sizeof(_displayName));
+  // Network name (mDNS / DHCP / OTA) comes from the configurable hostname.
+  if (MDNS.begin(cfg->hostname)) {
+    MDNS.setInstanceName(printerName);
     MDNS.addService("bambu", "tcp", MQTT_PRINTER_PORT);
     MDNS.addServiceTxt((const char *)"bambu", (const char *)"tcp", (const char *)"product", (const char *)cfg->printerModel);
     MDNS.addServiceTxt((const char *)"bambu", (const char *)"tcp", (const char *)"serial", (const char *)cfg->printerSerial);
     MDNS.addServiceTxt((const char *)"bambu", (const char *)"tcp", (const char *)"fw_version", (const char *)VERSION);
     MDNS.addServiceTxt((const char *)"bambu", (const char *)"tcp", (const char *)"cloud", (const char *)"disable");
     MDNS.addServiceTxt((const char *)"bambu", (const char *)"tcp", (const char *)"usb", (const char *)"no");
+    MDNS.addService("http", "tcp", 80);
+    logAdd('I', "mDNS gestartet: http://%s.local", cfg->hostname);
+  } else {
+    logAdd('W', "mDNS konnte nicht gestartet werden");
   }
 
-  ArduinoOTA.setHostname(mdnsName);
+  ArduinoOTA.setHostname(cfg->hostname);
   ArduinoOTA.onStart([]() { Serial.println("OTA: start"); });
   ArduinoOTA.onEnd([]() { Serial.println("OTA: end"); });
   ArduinoOTA.onError([](ota_error_t err) {

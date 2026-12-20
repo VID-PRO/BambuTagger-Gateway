@@ -1,0 +1,193 @@
+import type { Backend } from './backend';
+import { ApiError } from './backend';
+import type {
+  ConfigResponse,
+  DemoState,
+  GithubUpdateResponse,
+  LogLine,
+  PrinterUpdate,
+  ReleaseInfo,
+  StatusResponse,
+  WifiNetwork,
+  WifiUpdate,
+} from './types';
+
+const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
+
+const DEFAULT_CONFIG: ConfigResponse = {
+  printer: { host: '192.168.1.50', serial: '01P00A123456789', model: 'P1S', accessCodeSet: true },
+  wifi: { ssid: 'Demo-WLAN', passSet: true, hostname: 'bambutagger-gateway' },
+};
+
+const DEMO_NETWORKS: WifiNetwork[] = [
+  { ssid: 'Demo-WLAN', rssi: -48, auth: 3, channel: 6 },
+  { ssid: 'Werkstatt-2.4G', rssi: -63, auth: 3, channel: 1 },
+  { ssid: 'Nachbarn', rssi: -79, auth: 3, channel: 11 },
+  { ssid: 'Gast-offen', rssi: -84, auth: 0, channel: 6 },
+];
+
+export class MockBackend implements Backend {
+  kind = 'demo' as const;
+  baseUrl = '';
+  sim: DemoState = {
+    link: 'connected',
+    wifiConnected: true,
+    apActive: true,
+    version: '1.0.0',
+    releaseTag: 'v1.1.0',
+    releaseAvailable: true,
+    mqttClients: 2,
+    camClients: 1,
+    ftpsClients: 0,
+    mqttMessages: 1842,
+  };
+  private config: ConfigResponse = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+  private startedAt = Date.now();
+  private logs: LogLine[] = [];
+  private logSeq = 0;
+
+  static async create(): Promise<MockBackend> {
+    const m = new MockBackend();
+    m.log('I', 'BambuTagger-Gateway 1.0.0 startet (Hostname bambutagger-gateway)');
+    m.log('I', 'Hotspot aktiv: BambuTagger-Gateway @ 192.168.4.1');
+    m.log('I', 'WLAN verbunden: Demo-WLAN (192.168.1.87)');
+    m.log('I', 'mDNS gestartet: http://bambutagger-gateway.local');
+    m.log('I', 'Webserver gestartet (Demo-Modus)');
+    m.log('I', 'MQTT: lokaler Broker auf Port 1883 bereit');
+    return m;
+  }
+
+  private log(level: LogLine['level'], msg: string) {
+    this.logs.push({ t: (Date.now() - this.startedAt) / 1000 + 4 + this.logSeq * 0.1, level, msg });
+    if (this.logs.length > 80) this.logs.shift();
+    this.logSeq++;
+  }
+
+  async getStatus(): Promise<StatusResponse> {
+    await sleep(30);
+    const uptimeSec = Math.floor((Date.now() - this.startedAt) / 1000) + 4312;
+    const staUp = this.sim.wifiConnected;
+    return {
+      meta: {
+        name: 'BambuTagger-Gateway',
+        version: this.sim.version,
+        build: 'Demo-Simulation',
+        chip: 'ESP32-S3 rev 0 (Demo)',
+        mac: 'E0:72:A1:E6:AA:4C',
+        uptimeSec,
+        heapFree: 148320 - (uptimeSec % 60) * 120,
+        heapTotal: 342636,
+        psramFree: 1835008,
+        psramTotal: 2097152,
+        flashUsed: 1350000,
+        flashTotal: 3276800,
+      },
+      network: {
+        mode: staUp ? (this.sim.apActive ? 'ap_sta' : 'sta') : 'ap',
+        staConnected: staUp,
+        ssid: staUp ? this.config.wifi.ssid : '',
+        ip: staUp ? '192.168.1.87' : '',
+        rssi: staUp ? -54 : 0,
+        hostname: this.config.wifi.hostname,
+        apActive: this.sim.apActive,
+        apSsid: 'BambuTagger-Gateway',
+        apIp: this.sim.apActive ? '192.168.4.1' : '',
+        apClients: this.sim.apActive ? 1 : 0,
+        stationConfigured: this.config.wifi.ssid.length > 0,
+      },
+      gateway: {
+        printerLink: this.sim.link,
+        printerConfigured: this.config.printer.host.length > 0,
+        gatewaySerial: '22E8BJ5B0A1B2C3',
+        displayName: '3DP-22E-2C3',
+        printerModel: this.config.printer.model,
+        fakePrinter: this.sim.link !== 'connected',
+        mqttClients: this.sim.mqttClients,
+        mqttMessages: this.sim.mqttMessages,
+        camClients: this.sim.camClients,
+        ftpsClients: this.sim.ftpsClients,
+        maxMqttClients: 8,
+        maxTcpClients: 6,
+      },
+      ota: { active: false, progress: 0, error: '' },
+    };
+  }
+
+  async getConfig(): Promise<ConfigResponse> {
+    await sleep(20);
+    return JSON.parse(JSON.stringify(this.config));
+  }
+
+  async getLogs(): Promise<LogLine[]> {
+    await sleep(20);
+    return [...this.logs];
+  }
+
+  async updatePrinter(update: PrinterUpdate) {
+    await sleep(250);
+    this.config.printer = {
+      host: update.host,
+      serial: update.serial,
+      model: update.model,
+      accessCodeSet: this.config.printer.accessCodeSet || Boolean(update.accessCode),
+    };
+    this.log('I', `Druckerkonfiguration gespeichert (Host ${update.host}, Modell ${update.model})`);
+    this.sim.link = 'connected';
+    return { config: JSON.parse(JSON.stringify(this.config)) as ConfigResponse, rebootRequired: true };
+  }
+
+  async updateWifi(update: WifiUpdate) {
+    await sleep(250);
+    if (update.ssid !== undefined) {
+      this.config.wifi.ssid = update.ssid;
+      this.sim.wifiConnected = update.ssid.length > 0;
+      if (update.pass) this.config.wifi.passSet = true;
+    }
+    if (update.hostname) this.config.wifi.hostname = update.hostname.toLowerCase();
+    this.log('I', `Netzwerkkonfiguration gespeichert (SSID=${this.config.wifi.ssid || 'nur Hotspot'}, Hostname=${this.config.wifi.hostname})`);
+    return { config: JSON.parse(JSON.stringify(this.config)) as ConfigResponse, rebootRequired: true };
+  }
+
+  async scanWifi(): Promise<WifiNetwork[]> {
+    await sleep(900);
+    return DEMO_NETWORKS;
+  }
+
+  async checkRelease(): Promise<ReleaseInfo> {
+    await sleep(600);
+    return { tag: this.sim.releaseTag, update: this.sim.releaseAvailable };
+  }
+
+  async updateFromGithub(): Promise<GithubUpdateResponse> {
+    await sleep(1200);
+    if (!this.sim.releaseAvailable) throw new ApiError(`Bereits aktuell (v${this.sim.version}).`);
+    this.log('I', `GitHub-Update ${this.sim.releaseTag} wird geladen`);
+    this.log('I', 'GitHub-Update erfolgreich – Neustart');
+    this.sim.version = this.sim.releaseTag.replace(/^v/, '');
+    this.sim.releaseTag = 'v' + this.sim.version;
+    this.sim.releaseAvailable = false;
+    return { ok: true, tag: this.sim.releaseTag };
+  }
+
+  async uploadFirmware(_file: File, onProgress: (pct: number) => void): Promise<void> {
+    this.log('I', `OTA-Upload gestartet (${_file.name})`);
+    for (let p = 8; p <= 100; p += 8) {
+      await sleep(110);
+      onProgress(Math.min(100, p));
+    }
+    this.log('I', 'OTA-Abbild geprüft und geschrieben');
+    this.log('I', 'OTA erfolgreich – Neustart in 1,2 s');
+  }
+
+  async reboot(): Promise<void> {
+    await sleep(200);
+    this.log('I', 'Neustart über Web-Oberfläche');
+    this.startedAt = Date.now();
+  }
+
+  async factoryReset(): Promise<void> {
+    await sleep(250);
+    this.config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+    this.log('W', 'Werkseinstellungen wiederhergestellt');
+  }
+}

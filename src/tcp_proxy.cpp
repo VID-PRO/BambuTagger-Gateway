@@ -58,6 +58,14 @@ void TcpProxy::loop() {
   }
 }
 
+int TcpProxy::activeClients() const {
+  int n = 0;
+  for (uint8_t i = 0; i < _maxClients; i++) {
+    if (_clients[i].active) n++;
+  }
+  return n;
+}
+
 void TcpProxy::setRemote(const char *host, uint16_t port) {
   _remoteHost = host;
   _remotePort = port;

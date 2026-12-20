@@ -19,6 +19,7 @@ struct GatewayConfig {
   char printerSerial[32];
   char gatewaySerial[32];
   char printerModel[24];
+  char hostname[32];
 };
 #pragma pack(pop)
 
@@ -29,6 +30,9 @@ struct GatewayConfig {
 #define PRINTER_CODE_DFLT     "12345678"
 #define PRINTER_SERIAL_DFLT   "22E8BJ5B0000000"
 #define PRINTER_MODEL_DFLT    "P1S"
+
+// Default network name (mDNS / DHCP / OTA); configurable from the web UI
+#define GATEWAY_HOSTNAME_DFLT "bambutagger-gateway"
 
 // Gateway WiFi AP (clients connect here)
 #define GATEWAY_AP_SSID       "BambuTagger-Gateway"

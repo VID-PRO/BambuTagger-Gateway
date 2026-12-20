@@ -19,6 +19,7 @@ public:
   void begin();
   void loop();
   void setRemote(const char *host, uint16_t port);
+  int activeClients() const;
 
 private:
   const char *_name;
