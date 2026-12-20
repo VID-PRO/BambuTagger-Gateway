@@ -1,24 +1,57 @@
-# BambuTagger-Gateway
+<p align="center">
+  <img src="Logo/klein.png" alt="BambuTagger" width="220">
+</p>
 
-Multi-client bridge for Bambu Lab printers — breaks the 3-connection limit by multiplexing MQTT, camera, and FTPS traffic through a single ESP32-S3 gateway.
-
-[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/G8M220JASY)
+<h1 align="center">BambuTagger-Gateway</h1>
 
 <p align="center">
-<img alt="BambuTagger" src="Pics/status.png" width="400">
+  <strong>Multi-client MQTT, camera and FTPS bridge for Bambu Lab printers</strong><br>
+  Break the 3-connection limit with one ESP32-S3 · embedded React/Vite web UI · WS2812 status LED
 </p>
+
+<p align="center">
+  <a href="https://www.bambutagger.de"><img alt="BambuTagger" src="https://img.shields.io/badge/BambuTagger-Project-00C64D?style=flat-square"></a>
+  <img alt="Platform" src="https://img.shields.io/badge/Platform-ESP32--S3-2D2D2D?style=flat-square">
+  <img alt="Framework" src="https://img.shields.io/badge/Framework-Arduino-2D2D2D?style=flat-square">
+  <img alt="Web UI" src="https://img.shields.io/badge/Web_UI-React_%2B_Vite-61DAFB?style=flat-square">
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square"></a>
+  <a href="https://ko-fi.com/bambutagger"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white"></a>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" alt="BambuTagger-Gateway overview with connected clients, service ports and live status rail" width="760"></a><br>
+  <sub><b>Web UI · Overview</b> — Live gateway status, connected clients, service ports and working status rail (demo mode).</sub>
+</p>
+
+> [!NOTE]
+> Independent community project — not affiliated with or endorsed by Bambu Lab. All traffic stays on your local network.
 
 ---
 
 ## Screenshots
 
-| Overview & live status | Printer configuration |
-| --- | --- |
-| [![Gateway overview with connected clients, service ports and live status rail](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![Printer configuration with host, serial number, access code and model](docs/screenshots/printer.png)](docs/screenshots/printer.png) |
-| **Network & hotspot** | **Setup guide** |
-| [![Network settings with WiFi scan, station mode and hotspot options](docs/screenshots/network.png)](docs/screenshots/network.png) | [![Step-by-step Bambu Studio and OrcaSlicer setup guide](docs/screenshots/guide.png)](docs/screenshots/guide.png) |
-| **Firmware, OTA & logs** | |
-| [![Firmware page with GitHub release update, manual OTA upload and system log](docs/screenshots/firmware.png)](docs/screenshots/firmware.png) | |
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/printer.png"><img src="docs/screenshots/printer.png" alt="Printer configuration with host, serial number, access code and model" width="380"></a><br>
+      <sub><b>Printer</b> — host, serial number, access code and model selection</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/network.png"><img src="docs/screenshots/network.png" alt="Network settings with WiFi scan, station mode and hotspot options" width="380"></a><br>
+      <sub><b>Network &amp; hotspot</b> — WiFi scan, station mode, hostname and hotspot options</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/guide.png"><img src="docs/screenshots/guide.png" alt="Step-by-step Bambu Studio and OrcaSlicer setup guide" width="380"></a><br>
+      <sub><b>Setup guide</b> — Bambu Studio / OrcaSlicer connection steps and troubleshooting</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/screenshots/firmware.png"><img src="docs/screenshots/firmware.png" alt="Firmware page with GitHub release update, manual OTA upload and system log" width="380"></a><br>
+      <sub><b>Firmware, OTA &amp; logs</b> — GitHub release update, manual OTA upload, logs and factory reset</sub>
+    </td>
+  </tr>
+</table>
 
 Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded web UI.
 
@@ -58,6 +91,7 @@ Open Bambu Studio → **Prepare** tab → click the printer icon → **Add Print
 
 The gateway will relay all traffic (MQTT, camera, file transfer) to the real printer transparently. No certificate import is needed — TLS is end-to-end encrypted with the printer's own certificate.
 
+> [!TIP]
 > For detailed steps, open the **Guide** page in the web UI.
 
 ---
@@ -110,11 +144,16 @@ Bambu Lab printers accept **3 simultaneous connections**. Once that limit is hit
                          printer's BBL-signed certificate
 ```
 
+> [!NOTE]
 > **Printer sees:** 1 upstream MQTT (bridge) + 1 Studio MQTT (passthrough) + 1 camera + 1 FTPS = **up to 4 connections** (well within the 3-per-service limit; the passthrough shares the printer's MQTT listener). Local MQTT tools share the bridge's single upstream connection.
 
 ---
 
 ## Hardware
+
+<p align="center">
+  <img src="Pics/status.png" alt="BambuTagger-Gateway hardware" width="360">
+</p>
 
 ### Bill of Materials
 
@@ -211,13 +250,13 @@ Changing the EEPROM layout (magic number) clears saved settings; re-enter them v
 
 | Page | Hash route | Description |
 |---|---|---|
-| ?bersicht | `#/` | Live status, connected MQTT/camera/FTPS clients, service ports and connection data with copy buttons |
+| Übersicht | `#/` | Live status, connected MQTT/camera/FTPS clients, service ports and connection data with copy buttons |
 | Drucker | `#/printer` | Printer host (IP/hostname validation), access code, serial number, model dropdown (P1S, P1P, P2S, X1C, X1E, A1, A1 Mini, A2L) |
 | Netzwerk | `#/network` | WLAN scan, station SSID/password (empty = hotspot only), network hostname (default `bambutagger-gateway`) |
 | Anleitung | `#/guide` | Step-by-step Bambu Studio / OrcaSlicer setup, connection parameters, troubleshooting |
 | Firmware | `#/firmware` | GitHub release check + one-click update, manual OTA `.bin` upload, system log, reboot, factory reset |
 
-The sidebar also offers **Ger?t verbinden** to point the hosted/demo UI at a
+The sidebar also offers **Gerät verbinden** to point the hosted/demo UI at a
 gateway on the network, and `?demo=1` forces the browser demo mode.
 
 #### HTTP API (excerpt)
@@ -387,9 +426,22 @@ gateway's IP on port 8883 as you would a real printer.
 
 ---
 
+## License & Disclaimer
+
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE).
+
+Independent community project — not affiliated with or endorsed by Bambu Lab. Bambu Lab and associated marks are trademarks of their respective owners. Use at your own risk; no warranty is provided.
+
+---
+
 ## Credits & References
 
 - [Bambu-Research-Group](https://github.com/Bambu-Research-Group)
 - MQTT client: [PubSubClient](https://github.com/knolleary/pubsubclient)
 - PlatformIO: [https://platformio.org](https://platformio.org)
 
+---
+
+<p align="center">
+  <sub>Built with ♥ for the 3D-printing community · <a href="https://www.bambutagger.de">bambutagger.de</a> · <a href="https://ko-fi.com/bambutagger">Support on Ko-fi</a></sub>
+</p>
