@@ -27,7 +27,7 @@ export function GuidePage() {
       title: 'Mit dem Gateway verbinden',
       body: (
         <>
-          Verbinde deinen Computer mit dem WLAN <strong>{n.apSsid}</strong> (offen) – oder mit demselben Heimnetzwerk wie das Gateway. Öffne anschließend{' '}
+          Verbinde deinen Computer mit dem WLAN <strong>{n.apSsid}</strong> (Passwort <code>987654321</code>) – oder mit demselben Heimnetzwerk wie das Gateway. Öffne anschließend{' '}
           <code>http://{n.hostname}.local</code> oder <code>http://{addr}</code> im Browser.
         </>
       ),

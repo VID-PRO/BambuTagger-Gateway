@@ -143,7 +143,7 @@ export function NetworkPage() {
         </div>
         {!n.staConnected && n.apActive && (
           <Callout tone="info" title="So erreichst du das Gateway im Hotspot-Modus">
-            Verbinde dein Gerät mit dem WLAN <strong>{n.apSsid}</strong> (offen) und öffne <code>http://{n.apIp || '192.168.4.1'}</code> im Browser.
+            Verbinde dein Gerät mit dem WLAN <strong>{n.apSsid}</strong> (Passwort <code>987654321</code>) und öffne <code>http://{n.apIp || '192.168.4.1'}</code> im Browser.
           </Callout>
         )}
       </Card>
@@ -251,14 +251,14 @@ export function NetworkPage() {
       >
         <div className="meta-grid">
           <MetaRow label="Hotspot-Name (SSID)" value={n.apSsid} mono />
-          <MetaRow label="Verschlüsselung" value="Offen (kein Passwort)" />
+          <MetaRow label="Verschlüsselung" value="WPA2 (Passwort 987654321)" />
           <MetaRow label="Adresse" value="http://192.168.4.1" mono />
           <MetaRow label="Verhalten" value="Automatisch aktiv, solange kein Heim-WLAN verbunden ist" />
         </div>
         <div className="ap-preview">
           <Router size={16} />
           <span>
-            Hotspot: <strong>{n.apSsid}</strong> · IP <code>192.168.4.1</code> · {n.apActive ? 'aktuell aktiv' : 'wird bei Verbindungsverlust automatisch aktiviert'}
+            Hotspot: <strong>{n.apSsid}</strong> · Passwort <code>987654321</code> · IP <code>192.168.4.1</code> · {n.apActive ? 'aktuell aktiv' : 'wird bei Verbindungsverlust automatisch aktiviert'}
           </span>
         </div>
         <div className="inline-flex gap-sm muted small">

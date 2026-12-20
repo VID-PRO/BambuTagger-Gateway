@@ -24,7 +24,7 @@ pio run -e esp32-s3 -t upload --upload-port /dev/ttyACM0
 
 ### 2. Connect to the Gateway
 
-After boot, the gateway creates a WiFi network named **`BambuTagger-Gateway`** (open). Connect your computer or phone to it, then open **http://192.168.4.1** in a browser.
+After boot, the gateway creates a WiFi network named **`BambuTagger-Gateway`** (password **`987654321`**). Connect your computer or phone to it, then open **http://192.168.4.1** in a browser.
 
 ### 3. Configure Printer Settings
 
@@ -34,7 +34,7 @@ From the web UI, go to the **Printer** page and enter:
 - **Serial Number** — found in Settings → General → Machine Info
 - **Printer Model** — your printer model (P1S, X1C, A1, etc.)
 
-Click **Save & Reboot**. After reboot, check the Dashboard — **Printer Link** should show "connected" and the gateway's LED should turn off.
+Click **Save & Reboot**. After reboot, check the Dashboard — **Printer Link** should show "connected" and the gateway's onboard WS2812 should glow green.
 
 ### 4. Set Up Bambu Studio
 
@@ -56,7 +56,7 @@ The gateway will relay all traffic (MQTT, camera, file transfer) to the real pri
 | **TLS passthrough** | Port 8883 transparently relays TCP to the printer — Bambu Studio connects with end-to-end TLS, no certificate configuration needed |
 | **Camera broadcast** | Single upstream connection to printer camera stream; broadcasts to all connected local clients |
 | **FTPS forwarder** | Single upstream FTPS connection; forwards control/data to local clients |
-| **WiFi AP mode** | Creates `BambuTagger-Gateway` access point — clients connect directly to the gateway, no LAN reconfiguration needed |
+| **WiFi AP mode** | Creates `BambuTagger-Gateway` access point (WPA2, default password `987654321`) — clients connect directly to the gateway, no LAN reconfiguration needed |
 | **Station mode** | Optionally joins your existing WiFi network alongside the AP |
 | **mDNS** | Web UI/OTA at `bambutagger-gateway.local` (configurable hostname) and `_bambu._tcp` (instance `3DP-…`, TXT: serial, model, version) for Bambu Studio discovery |
 | **Auto-resubscribe** | Tracks all client subscriptions; re-subscribes upstream on reconnect |
@@ -64,7 +64,7 @@ The gateway will relay all traffic (MQTT, camera, file transfer) to the real pri
 | **Web UI** | Modern React/Vite interface in the BambuTagger-Knomi/Status style (German, demo mode, live status rail, config validation) embedded in the firmware |
 | **Auto-update** | One-click firmware update from latest GitHub release |
 | **Fake printer mode** | Responds to Bambu Studio MQTT queries (model, serial, idle status) on any `device/X/request` topic when no real printer is connected; sends printer identity immediately on subscribe for auto-detection |
-| **Status LED** | Built-in LED indicates WiFi/MQTT connection state at a glance |
+| **Status LED** | Onboard WS2812 RGB LED (GPIO48) shows boot, hotspot/setup, WiFi, printer and ready states by color and pattern |
 
 ---
 
@@ -106,7 +106,7 @@ Bambu Lab printers accept **3 simultaneous connections**. Once that limit is hit
 
 | Component | Notes | Buy |
 |---|---|---|
-| **ESP32-S3 board** | Seeed XIAO ESP32-S3 (standard, ≥8MB flash) | [Seeed Studio](https://www.seeedstudio.com/) |
+| **ESP32-S3 board** | ESP32-S3-DevKitC-1 (or compatible board with ≥8 MB flash and onboard WS2812 on GPIO48) | [Espressif](https://www.espressif.com/) |
 | 5V power supply | USB-C (ESP32-S3) | — |
 
 ### Specifications
@@ -117,16 +117,22 @@ Bambu Lab printers accept **3 simultaneous connections**. Once that limit is hit
 | RAM | 512 KB SRAM + 2 MB PSRAM |
 | Flash | 8 MB (QIO 80 MHz) |
 | WiFi | 802.11 b/g/n, AP + Station simultaneous |
-| Status LED | GPIO21 (active low) |
+| Status LED | Onboard WS2812 RGB, data on GPIO48 (`GATEWAY_LED_PIN` in `src/config.h`) |
 
 ### LED Status Reference
 
-| Pattern | Meaning |
-|---------|---------|
-| Solid on (boot) | Starting up |
-| Slow blink (500ms) | WiFi SSID configured but not connected |
-| Fast blink (100ms) | WiFi up, MQTT connecting to printer |
-| Off | Everything connected and working |
+| Color & pattern | Meaning |
+|-----------------|---------|
+| Orange, solid (boot) | Starting up |
+| Blue, breathing | Hotspot/setup mode – no home WiFi configured |
+| Amber, slow blink (500 ms) | Home WiFi configured, connecting |
+| Cyan, solid | WiFi connected, printer not configured yet |
+| Blue, fast blink (120 ms) | WiFi up, MQTT connecting to printer |
+| Green, solid | Everything connected and working |
+
+The onboard LED is driven by the Adafruit NeoPixel library and dimmed via
+`GATEWAY_LED_BRIGHTNESS` (`src/config.h`). On boards where the WS2812 is on a
+different pin (or not present), adjust `GATEWAY_LED_PIN` / `GATEWAY_LED_COUNT`.
 
 ---
 
@@ -228,7 +234,10 @@ Old HTML routes (`/setup`, `/config/settings`, `/config/wifi`, `/config/ota`) re
 | `PRINTER_MODEL_DFLT` | `P1S` | Printer model (used for Bambu Studio handshake); options: P1S, P1P, P2S, X1C, X1E, A1, A1 Mini, A2L |
 | `GATEWAY_HOSTNAME_DFLT` | `bambutagger-gateway` | Default network name (mDNS / DHCP / OTA), editable in the web UI |
 | `GATEWAY_AP_SSID` | `BambuTagger-Gateway` | Gateway WiFi name |
-| `GATEWAY_AP_PASS` | `""` (open) | Gateway WiFi password |
+| `GATEWAY_AP_PASS` | `987654321` | Gateway hotspot password (WPA2) |
+| `GATEWAY_LED_PIN` | `48` | Onboard WS2812 data pin |
+| `GATEWAY_LED_COUNT` | `1` | Number of WS2812 LEDs |
+| `GATEWAY_LED_BRIGHTNESS` | `48` | Global brightness cap (0–255) |
 | `MAX_MQTT_CLIENTS` | `8` | Max simultaneous local MQTT clients |
 | `MQTT_BUFFER_SIZE` | `2048` | MQTT packet buffer (bytes) |
 
@@ -350,8 +359,8 @@ gateway's IP on port 8883 as you would a real printer.
 | Camera stream not working | Some printers use different camera ports; check your printer model's port and update `CAM_PRINTER_PORT` |
 | FTPS not working | FTPS requires TLS which the TCP proxy does not terminate — use raw FTP or MQTT for file ops |
 | `DNS Failed for ...` in serial | ESP32-S3 doesn't resolve `.local` mDNS names via normal DNS — the gateway handles this via `MDNS.queryHost()` once station WiFi connects |
-| LED stays on / no blink | Gateway is booting; if stuck, check serial output for errors |
-| Bambu Studio can't connect | Connect via LAN to the gateway's IP on port 8883. The gateway relays TLS directly to the real printer — no certificate import needed. Set the printer model/serial from the Printer web page before connecting. Check that the gateway has a working upstream connection to the printer (LED off = all good). |
+| Status LED dark / wrong color | Check `GATEWAY_LED_PIN` matches the board's onboard WS2812 (default GPIO48). Blue breathing = hotspot/setup mode, amber blink = WiFi connecting, blue fast blink = printer MQTT connecting, green = all good |
+| Bambu Studio can't connect | Connect via LAN to the gateway's IP on port 8883. The gateway relays TLS directly to the real printer — no certificate import needed. Set the printer model/serial from the Printer web page before connecting. Check that the gateway has a working upstream connection to the printer (LED green = all good). |
 
 ---
 

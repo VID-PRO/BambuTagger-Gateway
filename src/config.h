@@ -36,7 +36,13 @@ struct GatewayConfig {
 
 // Gateway WiFi AP (clients connect here)
 #define GATEWAY_AP_SSID       "BambuTagger-Gateway"
-#define GATEWAY_AP_PASS       ""
+#define GATEWAY_AP_PASS       "987654321"
+
+// Onboard WS2812 RGB status LED (ESP32-S3-DevKitC-1: GPIO48)
+#define GATEWAY_LED_PIN       48
+#define GATEWAY_LED_COUNT     1
+// Global brightness cap (0-255) so the onboard LED is not blinding
+#define GATEWAY_LED_BRIGHTNESS 48
 #define GATEWAY_AP_CHANNEL    1
 #define GATEWAY_AP_IP         IPAddress(192, 168, 4, 1)
 #define GATEWAY_AP_SUBNET     IPAddress(255, 255, 255, 0)

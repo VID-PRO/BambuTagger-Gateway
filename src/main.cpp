@@ -7,6 +7,7 @@
 #endif
 #include <WiFiUdp.h>
 #include <ArduinoOTA.h>
+#include <Adafruit_NeoPixel.h>
 #include <lwip/igmp.h>
 #ifdef ESP32
 #include <esp_wifi.h>
@@ -165,16 +166,19 @@ static void startAP(uint8_t mode = WIFI_AP_STA) {
   delay(100);
   WiFi.setSleep(false);
   delay(100);
-  if (!WiFi.softAP("BambuTagger-Gateway")) {
+  const char *pass = strlen(GATEWAY_AP_PASS) >= 8 ? GATEWAY_AP_PASS : nullptr;
+  if (!WiFi.softAP(GATEWAY_AP_SSID, pass)) {
     Serial.println("AP FAILED");
     logAdd('E', "Hotspot konnte nicht gestartet werden");
     return;
   }
-  Serial.printf("AP: %s  IP: %s  mode: %d\n",
-    "BambuTagger-Gateway",
+  Serial.printf("AP: %s  IP: %s  mode: %d  encrypted: %s\n",
+    GATEWAY_AP_SSID,
     WiFi.softAPIP().toString().c_str(),
-    WiFi.getMode());
-  logAdd('I', "Hotspot aktiv: %s @ %s", GATEWAY_AP_SSID, WiFi.softAPIP().toString().c_str());
+    WiFi.getMode(),
+    pass ? "yes" : "no");
+  logAdd('I', "Hotspot aktiv: %s @ %s (Passwort %s)", GATEWAY_AP_SSID, WiFi.softAPIP().toString().c_str(),
+         pass ? "gesetzt" : "offen");
 }
 
 static void manageAP() {
@@ -195,37 +199,70 @@ static void manageAP() {
   }
 }
 
-// XIAO ESP32-S3: built-in LED on GPIO21, active LOW (LED_BUILTIN from variant).
-#ifndef LED_BUILTIN
-#define LED_BUILTIN 21
-#endif
+// Onboard WS2812 RGB status LED (ESP32-S3-DevKitC-1: GPIO48).
+// Status colors:
+//   orange  solid        boot
+//   blue    breathing    hotspot/setup mode (no home WiFi configured)
+//   amber   slow blink   WiFi configured, connecting
+//   cyan    solid        WiFi up, no printer configured
+//   blue    fast blink   WiFi up, MQTT connecting to printer
+//   green   solid        everything connected
+static Adafruit_NeoPixel statusLed(GATEWAY_LED_COUNT, GATEWAY_LED_PIN, NEO_GRB + NEO_KHZ800);
+static uint32_t s_lastLedColor = 0xFFFFFFFFUL;
+static unsigned long s_lastLedMs = 0;
 
 static void ledSetup() {
-  pinMode(LED_BUILTIN, OUTPUT);
-  digitalWrite(LED_BUILTIN, LOW);  // on during boot
+  statusLed.begin();
+  statusLed.clear();
+  statusLed.show();
+  s_lastLedColor = 0x000000UL;
+}
+
+static void ledShow(uint8_t r, uint8_t g, uint8_t b) {
+  uint32_t packed = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
+  if (packed == s_lastLedColor) return;
+  s_lastLedColor = packed;
+  uint8_t sr = (uint16_t)r * GATEWAY_LED_BRIGHTNESS / 255;
+  uint8_t sg = (uint16_t)g * GATEWAY_LED_BRIGHTNESS / 255;
+  uint8_t sb = (uint16_t)b * GATEWAY_LED_BRIGHTNESS / 255;
+  uint32_t color = statusLed.Color(sr, sg, sb);
+  for (uint16_t i = 0; i < GATEWAY_LED_COUNT; i++) statusLed.setPixelColor(i, color);
+  statusLed.show();
 }
 
 static void ledLoop() {
-  static unsigned long last = 0;
   unsigned long now = millis();
-  unsigned long interval;
+  if (now - s_lastLedMs < 20) return;
+  s_lastLedMs = now;
 
-  bool staConfig = strlen(webconfigGetConfig()->stationSsid) > 0;
+  GatewayConfig *cfg = webconfigGetConfig();
+  bool staConfig = strlen(cfg->stationSsid) > 0;
   bool staUp = WiFi.isConnected();
+  bool printerConfig = strlen(cfg->printerHost) > 0;
   MqttStatus st = ::mqtt.getStatus();
 
-  if (!staUp && staConfig) {
-    interval = 500;     // slow blink — WiFi connecting
-  } else if (staUp && st != MQTT_UP) {
-    interval = 100;     // fast blink — MQTT connecting
+  if (!staConfig) {
+    // Hotspot/setup mode: breathe blue
+    unsigned long cycle = now % 3000UL;
+    unsigned long tri = cycle < 1500UL ? cycle : 3000UL - cycle;   // 0..1500
+    uint8_t lvl = (uint8_t)(60UL + (195UL * tri) / 1500UL);        // 60..255
+    ledShow(0, (uint8_t)((uint32_t)lvl * 110 / 255), lvl);
+  } else if (!staUp) {
+    // WiFi connecting: slow amber blink (500 ms)
+    bool on = ((now / 500UL) % 2UL) == 0;
+    if (on) ledShow(255, 150, 0);
+    else ledShow(0, 0, 0);
+  } else if (!printerConfig) {
+    // WiFi up, printer not configured yet
+    ledShow(0, 210, 210);
+  } else if (st != MQTT_UP) {
+    // Printer MQTT connecting: fast blue blink (120 ms)
+    bool on = ((now / 120UL) % 2UL) == 0;
+    if (on) ledShow(0, 110, 255);
+    else ledShow(0, 0, 0);
   } else {
-    digitalWrite(LED_BUILTIN, HIGH);  // off — everything up
-    return;
-  }
-
-  if (now - last >= interval) {
-    last = now;
-    digitalWrite(LED_BUILTIN, !digitalRead(LED_BUILTIN));
+    // Everything connected: solid green
+    ledShow(0, 230, 70);
   }
 }
 

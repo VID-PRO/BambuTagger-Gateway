@@ -98,7 +98,7 @@ export function OverviewPage() {
 
       {!n.staConnected && (
         <Callout tone="info" title="Hotspot-Modus aktiv">
-          Verbinde dein Gerät mit dem WLAN <strong>{n.apSsid}</strong> (offen) und öffne <code>http://{n.apIp || '192.168.4.1'}</code>. Unter{' '}
+          Verbinde dein Gerät mit dem WLAN <strong>{n.apSsid}</strong> (Passwort <code>987654321</code>) und öffne <code>http://{n.apIp || '192.168.4.1'}</code>. Unter{' '}
           <a className="inline-link" href="#/network">
             Netzwerk <ArrowRight size={13} />
           </a>{' '}
