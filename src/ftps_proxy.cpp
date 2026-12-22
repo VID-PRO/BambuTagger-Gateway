@@ -33,7 +33,7 @@ public:
 
   bool connect(const char *host, uint16_t port, mbedtls_ssl_session *session, uint32_t timeoutMs) {
     stop();
-    _tcp.setTimeout(4);
+    _tcp.setConnectionTimeout(4000);
     if (!_tcp.connect(host, port)) {
       Serial.printf("FTPS: TCP connect to %s:%u failed\n", host, (unsigned)port);
       return false;

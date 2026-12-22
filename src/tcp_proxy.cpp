@@ -110,8 +110,8 @@ void TcpProxy::setRemote(const char *host, uint16_t port) {
 bool TcpProxy::connectUpstream() {
   if (_upstream.connected()) return true;
   _upstream.stop();
-  // WiFiClient::setTimeout() takes SECONDS (not milliseconds).
-  _upstream.setTimeout(2);
+  // Arduino core 3.x: choose the connect/read/write timeout in milliseconds.
+  _upstream.setConnectionTimeout(2000);
 
   const char *host = _remoteHost;
   char resolved[64];

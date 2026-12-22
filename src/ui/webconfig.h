@@ -654,7 +654,7 @@ static ReleaseCheck fetchLatestVersion() {
   ReleaseCheck out;
   WiFiClientSecure client;
   client.setInsecure();
-  client.setTimeout(5);
+  client.setConnectionTimeout(5000);
   HTTPClient http;
   http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
   http.setTimeout(10000);
@@ -731,7 +731,7 @@ static void handleUpdateFromGithub() {
   logAdd('I', "GitHub-Update %s wird geladen", latest.c_str());
   WiFiClientSecure client;
   client.setInsecure();
-  client.setTimeout(10);
+  client.setConnectionTimeout(10000);
   client.setHandshakeTimeout(10);
   HTTPClient http;
   http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);

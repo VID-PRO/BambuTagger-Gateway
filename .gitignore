@@ -10,3 +10,10 @@ compile_commands.json
 web/node_modules/
 web/dist/
 *.pdf
+
+# ESP-IDF mixed framework build outputs
+sdkconfig.esp32-s3
+dependencies.lock
+managed_components/
+CMakeLists.txt
+src/CMakeLists.txt

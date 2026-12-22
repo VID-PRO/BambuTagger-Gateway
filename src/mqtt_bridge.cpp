@@ -302,10 +302,10 @@ bool MqttBridge::connectUpstream() {
   _upTcp = new WiFiClientSecure();
 #endif
   _upTcp->setInsecure();
-  // WiFiClientSecure::setTimeout() and setHandshakeTimeout() take SECONDS.
   // Keep upstream attempts short so a dead printer cannot stall the whole
   // gateway (web UI, downstream MQTT clients, camera and FTPS).
-  _upTcp->setTimeout(3);
+  // NetworkClientSecure timeout is in milliseconds; handshake timeout in seconds.
+  _upTcp->setConnectionTimeout(3000);
   _upTcp->setHandshakeTimeout(3);
   _pubsub.setSocketTimeout(4);
 

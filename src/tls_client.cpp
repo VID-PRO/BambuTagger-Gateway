@@ -76,8 +76,8 @@ static bool tlsServerInitShared(const uint8_t *certDer, size_t certLen,
   r = mbedtls_ssl_config_defaults(&s_srv.conf, MBEDTLS_SSL_IS_SERVER,
                                   MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
   if (r != 0) { Serial.printf("TLS: config defaults failed: -0x%x\n", -r); return false; }
-  mbedtls_ssl_conf_max_version(&s_srv.conf, MBEDTLS_SSL_MAJOR_VERSION_3, MBEDTLS_SSL_MINOR_VERSION_3);
-  mbedtls_ssl_conf_min_version(&s_srv.conf, MBEDTLS_SSL_MAJOR_VERSION_3, MBEDTLS_SSL_MINOR_VERSION_3);
+  mbedtls_ssl_conf_max_tls_version(&s_srv.conf, MBEDTLS_SSL_VERSION_TLS1_2);
+  mbedtls_ssl_conf_min_tls_version(&s_srv.conf, MBEDTLS_SSL_VERSION_TLS1_2);
   mbedtls_ssl_conf_authmode(&s_srv.conf, MBEDTLS_SSL_VERIFY_NONE);
   mbedtls_ssl_conf_renegotiation(&s_srv.conf, MBEDTLS_SSL_RENEGOTIATION_ENABLED);
   mbedtls_ssl_conf_rng(&s_srv.conf, mbedtls_ctr_drbg_random, &s_srv.drbg);
