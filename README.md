@@ -106,7 +106,7 @@ The gateway multiplexes all clients over **one** upstream MQTT/TLS connection to
 | **TLS termination** | Port 8883 terminates TLS on the gateway with a generated Bambu-style self-signed certificate chain (serial as CN, IP SAN, Bambu OIDs). CA certificate at `/ca.pem`. Port 1883 is plain TCP for trusted LAN tools |
 | **Printer discovery** | SSDP (UDP 2021 multicast NOTIFY every 4 s + M-SEARCH replies) and mDNS (`_bambu._tcp`) advertise the gateway as a Bambu printer. Model IDs match Bambu Studio: P2S `N7`, P1S `C12`, P1P `C11`, X1C `BL-P001`, X1E `C13`, A1 `N2S`, A1 Mini `N1`, A2L `N9`; display name `3DP-xxx-yyy` |
 | **Camera broadcast** | Single upstream connection to printer camera stream; broadcasts to all connected local clients (proxy connects lazily when a local client is present) |
-| **FTPS forwarder** | Raw TCP proxy on port 990; upstream connection opened on demand and closed when the last local client disconnects |
+| **FTPS forwarder** | Raw TCP proxy on port 990 for the FTPS control channel (opened on demand, closed when the last local client disconnects). Passive FTPS data connections are negotiated dynamically and go directly to the printer; set Knomi's Vorschau-IP to the printer IP for thumbnails/camera |
 | **WiFi AP mode** | Creates `BambuTagger-Gateway` access point (WPA2, default password `987654321`); restarts automatically if the station link is lost |
 | **Station mode** | Optionally joins your existing WiFi network alongside the AP; auto-reconnect and a link watchdog reassociate if the connection becomes unhealthy |
 | **mDNS** | Web UI/OTA at `bambutagger-gateway.local` (configurable hostname) and `_bambu._tcp` for Bambu printer discovery |
@@ -128,15 +128,15 @@ Bambu Lab printers accept **3 simultaneous connections**. Once that limit is hit
 | Bambu Studio     |----->|                          |----->|                 |
 | (TLS 8883)       |      |  ESP32-S3 Gateway        |      |  Bambu Lab      |
 | Knomi / Status   |      |  ----------------------  |      |  Printer        |
-| MQTT Client 1..n |----->|  | MqttBridge         |--|----->|  -------------  |
-| (TLS 8883 /      |      |  | 1883 plain +       |  |      |  | MQTT 8883 |  |
+| MQTT Client 1..n |------|->| MqttBridge         |  |      |  -------------  |
+| (TLS 8883 /      |      |  | 1883 plain +       |--|------|->| MQTT 8883 |  |
 |  plain 1883)     |      |  | 8883 TLS (server)  |  |      |  |-----------|  |
-|      ...         |      |  |--------------------|  |      |  | Camera    |  |
-|------------------|      |  | SSDP / mDNS        |  |      |  | Stream    |  |
-| Camera Client(s) |----->|  | discovery          |  |      |  |           |  |
-| (6000)           |      |  |--------------------|  |      |  | FTPS 990  |  |
-|------------------|      |  | Camera Proxy       |--|----->|  -------------  |
-| FTP Client(s)    |----->|  | FTPS Proxy         |--|----->|                 |
+|      ...         |      |  |--------------------|  |      |                 |
+|------------------|      |  | SSDP / mDNS        |  |      |                 |
+| Camera Client(s) |      |  | discovery          |  |      |                 |
+| (6000)           |--+   |  |--------------------|  |      |  -------------  |
+|------------------|  ----|->| Camera Proxy       |--|------|->| Camera    |  |
+| FTP Client(s)    |------|->| FTPS Proxy         |--|------|->| FTPS 990  |  |
 --------------------      ----------------------------      -------------------
 ```
 
@@ -336,8 +336,10 @@ the bridge stays online and serves fake-printer responses (`get_version`,
 | --- | --- |
 | Host | `192.168.4.1` |
 | Port | `990` |
-| Protocol | Raw TCP forwarder (TLS passthrough not implemented — see limitations) |
+| Protocol | Raw TCP proxy for the FTPS control channel; TLS is negotiated end-to-end with the printer |
 
+> [!IMPORTANT]
+> FTPS uses a separate passive **data** connection (PASV) to a random port on the printer, negotiated inside the encrypted control channel. A raw TCP forwarder on port 990 can only relay the control channel: the data channel still connects directly to the printer (and the printer may reject it because the control connection came from the gateway IP). For **BambuTagger-Knomi**, set the optional **Vorschau-IP / previewHost** to the printer's direct LAN IP (e.g. `192.168.88.160`) - Knomi then loads the job preview thumbnail and camera directly from the printer while MQTT continues through the gateway. Other FTPS clients should likewise connect directly to the printer.
 ---
 
 ## Project Structure
