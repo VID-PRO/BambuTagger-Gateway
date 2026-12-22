@@ -106,7 +106,7 @@ The gateway multiplexes all clients over **one** upstream MQTT/TLS connection to
 | **TLS termination** | Port 8883 terminates TLS on the gateway with a generated Bambu-style self-signed certificate chain (serial as CN, IP SAN, Bambu OIDs). CA certificate at `/ca.pem`. Port 1883 is plain TCP for trusted LAN tools |
 | **Printer discovery** | SSDP (UDP 2021 multicast NOTIFY every 4 s + M-SEARCH replies) and mDNS (`_bambu._tcp`) advertise the gateway as a Bambu printer. Model IDs match Bambu Studio: P2S `N7`, P1S `C12`, P1P `C11`, X1C `BL-P001`, X1E `C13`, A1 `N2S`, A1 Mini `N1`, A2L `N9`; display name `3DP-xxx-yyy` |
 | **Camera broadcast** | Single upstream connection to printer camera stream; broadcasts to all connected local clients (proxy connects lazily when a local client is present) |
-| **FTPS forwarder** | Raw TCP proxy on port 990 for the FTPS control channel (opened on demand, closed when the last local client disconnects). Passive FTPS data connections are negotiated dynamically and go directly to the printer; set Knomi's Vorschau-IP to the printer IP for thumbnails/camera |
+| **FTPS proxy** | TLS-aware proxy on port 990: terminates client TLS, relays FTP control commands to the printer, rewrites PASV/EPSV replies back to the gateway and proxies the passive data channel (resuming the printer control TLS session). Lets BambuTagger-Knomi load job preview thumbnails through the gateway without a direct printer connection |
 | **WiFi AP mode** | Creates `BambuTagger-Gateway` access point (WPA2, default password `987654321`); restarts automatically if the station link is lost |
 | **Station mode** | Optionally joins your existing WiFi network alongside the AP; auto-reconnect and a link watchdog reassociate if the connection becomes unhealthy |
 | **mDNS** | Web UI/OTA at `bambutagger-gateway.local` (configurable hostname) and `_bambu._tcp` for Bambu printer discovery |
@@ -147,9 +147,7 @@ Bambu Lab printers accept **3 simultaneous connections**. Once that limit is hit
 
 ## Hardware
 
-<p align="center">
-  <img src="Pics/status.png" alt="BambuTagger-Gateway hardware" width="360">
-</p>
+![BambuTagger-Gateway hardware](Pics/status.png)
 
 ### Bill of Materials
 
@@ -170,6 +168,14 @@ Bambu Lab printers accept **3 simultaneous connections**. Once that limit is hit
 
 ### LED Status Reference
 
+The onboard LED is driven by the Adafruit NeoPixel library and dimmed via
+`GATEWAY_LED_BRIGHTNESS_PCT` (`src/config.h`, default `20` %). Brightness can be
+changed live in the web UI (**Anleitung -> Helligkeit der Status-LED**, 0-100 %);
+it is stored in EEPROM (`GatewayConfig.ledBrightness`), exposed as
+`led.brightness` in `/api/config` and applied immediately via
+`PUT /api/config/led` without a reboot. On boards where the WS2812 is on a
+different pin (or not present), adjust `GATEWAY_LED_PIN` / `GATEWAY_LED_COUNT`.
+
 | Color & pattern | Meaning |
 | ----------------- | --------- |
 | Orange, solid | Starting up (boot) |
@@ -181,13 +187,6 @@ Bambu Lab printers accept **3 simultaneous connections**. Once that limit is hit
 | Violet, slow blink (500 ms) | Printer unreachable - fake-printer mode active |
 | Green, solid | Everything connected and working |
 
-The onboard LED is driven by the Adafruit NeoPixel library and dimmed via
-`GATEWAY_LED_BRIGHTNESS_PCT` (`src/config.h`, default `20` %). Brightness can be
-changed live in the web UI (**Anleitung -> Helligkeit der Status-LED**, 0-100 %);
-it is stored in EEPROM (`GatewayConfig.ledBrightness`), exposed as
-`led.brightness` in `/api/config` and applied immediately via
-`PUT /api/config/led` without a reboot. On boards where the WS2812 is on a
-different pin (or not present), adjust `GATEWAY_LED_PIN` / `GATEWAY_LED_COUNT`.
 ---
 
 ## Software
@@ -199,7 +198,7 @@ different pin (or not present), adjust `GATEWAY_LED_PIN` / `GATEWAY_LED_COUNT`.
 | `PubSubClient` | ^2.8 | Upstream MQTT connection to printer |
 | `ArduinoJson` | ^7.4 | JSON parsing |
 
-**ESP32-S3 built-in:** `WiFi`, `WebServer`, `ESPmDNS`, `HTTPClient`, `WiFiClientSecure`, `Update`, `ArduinoOTA`
+**ESP32-S3 built-in:** `WiFi`, `WebServer`, `ESPmDNS`, `HTTPClient`, `WiFiClientSecure`, `Update` (OTA via web UI / GitHub; ArduinoOTA is disabled to keep a UDP socket free for the FTPS/ socket budget)
 
 ### Building
 
@@ -334,12 +333,25 @@ the bridge stays online and serves fake-printer responses (`get_version`,
 
 | Parameter | Gateway Value |
 | --- | --- |
-| Host | `192.168.4.1` |
+| Host | Gateway IP (`192.168.4.1` or STA IP) |
 | Port | `990` |
-| Protocol | Raw TCP proxy for the FTPS control channel; TLS is negotiated end-to-end with the printer |
+| Protocol | TLS-aware FTPS proxy (control channel + passive data channel) |
 
-> [!IMPORTANT]
-> FTPS uses a separate passive **data** connection (PASV) to a random port on the printer, negotiated inside the encrypted control channel. A raw TCP forwarder on port 990 can only relay the control channel: the data channel still connects directly to the printer (and the printer may reject it because the control connection came from the gateway IP). For **BambuTagger-Knomi**, set the optional **Vorschau-IP / previewHost** to the printer's direct LAN IP (e.g. `192.168.88.160`) - Knomi then loads the job preview thumbnail and camera directly from the printer while MQTT continues through the gateway. Other FTPS clients should likewise connect directly to the printer.
+The FTPS passive data channel is negotiated inside the encrypted control
+channel and points at an ephemeral port on the printer, so a raw TCP forwarder
+cannot reach it. `FtpsProxy` terminates the client-side TLS control connection
+with the gateway certificate, connects to the printer on port 990, relays the
+FTP control lines, rewrites `227`/`229` PASV/EPSV replies to advertise the
+gateway itself on port 990, and proxies the resulting data connection to the
+printer's negotiated data port using TLS session resumption (required by
+vsftpd). Clients such as **BambuTagger-Knomi** can therefore keep their printer
+host pointing at the gateway and load job thumbnails and the live camera
+without any direct connection to the printer (no separate Vorschau-IP needed).
+
+Only one FTPS control session is supported at a time. During a data transfer the
+gateway briefly pauses the MQTT listeners (1883/8883) to free lwIP socket slots;
+existing MQTT client connections remain active. ArduinoOTA is disabled for the
+same socket-budget reason - firmware updates use the web UI or GitHub OTA.
 ---
 
 ## Project Structure
@@ -355,7 +367,8 @@ BambuTagger-Gateway/
     ├── main.cpp                # Entry point, WiFi setup, LED, bridge init, mDNS
     ├── logbuf.h                # Ring buffer for the web system log
     ├── mqtt_bridge.h/.cpp      # MQTT multiplexer (upstream + downstream + fake printer)
-    ├── tcp_proxy.h/.cpp        # Generic TCP forwarder (camera, FTPS)
+    ├── tcp_proxy.h/.cpp        # Generic TCP forwarder (camera)
+    ├── ftps_proxy.h/.cpp       # TLS-aware FTPS proxy (control + PASV data channel)
     ├── web_assets.h/.cpp       # Generated by scripts/embed_web.py
     └── ui/
         └── webconfig.h         # JSON API, OTA, SPA/captive serving, EEPROM config
@@ -390,13 +403,23 @@ A multiplexing MQTT bridge for local tools and Bambu clients. It:
 | Will topic | `device/<SERIAL>/status` |
 | Will payload | `offline` (retained) |
 
-### 2. Camera and FTPS proxies
+### 2. Camera proxy and FTPS TLS proxy
 
-`TcpProxy` handles camera (local port 6000 -> printer 6000) and FTPS (local
-port 990 -> printer 990). Each service opens a single upstream TCP connection
-lazily when the first local client connects, forwards bytes unchanged
-bidirectionally, and releases the upstream connection when the last local
-client disconnects (2 s connect timeout so an offline printer cannot block).
+`TcpProxy` handles the camera (local port 6000 -> printer 6000): it opens a
+single upstream TCP connection lazily when the first local client connects,
+forwards bytes unchanged bidirectionally, and releases it when the last local
+client disconnects (2 s connect timeout).
+
+`FtpsProxy` handles port 990. Because the FTPS passive data channel is
+negotiated inside the encrypted control channel, a raw TCP forwarder cannot
+reach it. The gateway terminates the client TLS control connection, connects
+to the printer on port 990, rewrites `227`/`229` PASV/EPSV replies to advertise
+the gateway itself on port 990, and when the client opens the data connection
+it connects to the printer's negotiated data port with TLS session resumption
+(required by vsftpd) and relays the data stream. The plain MQTT listener on
+1883 is paused for the duration of a data transfer to stay inside the 16-socket
+lwIP limit.
+
 ---
 
 ## Certificates
@@ -414,8 +437,10 @@ gateway's own upstream connection to the printer uses `setInsecure()` because
 LAN printers present a BBL-signed certificate that is not in the ESP32 trust
 store.
 
-Camera (6000) and FTPS (990) are raw TCP proxies: their payloads pass through
-unchanged, so FTPS clients negotiate TLS end-to-end with the printer.
+The camera proxy (6000) is a raw TCP forwarder. Port 990 is handled by the
+TLS-aware FTPS proxy described above; it presents the gateway certificate to
+clients (Knomi uses VERIFY_NONE) and uses `setInsecure`-style verification for
+the printer.
 
 ---
 
@@ -429,7 +454,7 @@ unchanged, so FTPS clients negotiate TLS end-to-end with the printer.
 | Upstream MQTT fails | Verify `PRINTER_HOST`, `PRINTER_ACCESS_CODE`, `PRINTER_SERIAL`; printer must be on the same network. Reconnect backoff is 5 -> 10 -> 20 -> 30 s; LED violet slow blink means the printer is unreachable and fake-printer mode is active |
 | Gateway unreachable / WiFi dropped | The WiFi watchdog reassociates when the link is unhealthy (RSSI < -92 dBm or no IP) and restarts the hotspot if station mode is lost; check serial logs for `WiFi:` messages and RSSI |
 | Camera stream not working | Some printers use different camera ports; check your printer model's port and update `CAM_PRINTER_PORT` |
-| FTPS not working | Ensure the printer exposes FTPS on port 990; the proxy opens the upstream connection only while a local client is connected and uses a 2 s connect timeout |
+| FTPS not working | Ensure the printer exposes FTPS on port 990 and the access code is valid. The gateway terminates client TLS and proxies control + PASV data on port 990; only one control session is supported at a time and MQTT listeners pause briefly during a data transfer. With 3 MQTT clients plus an active camera stream the socket budget is tight, so simultaneous heavy use can reject new connections |
 | `DNS Failed for ...` in serial | ESP32-S3 doesn't resolve `.local` mDNS names via normal DNS - the gateway handles this via `MDNS.queryHost()` when the configured printer host ends in `.local` |
 | Status LED dark / wrong color | Check `GATEWAY_LED_PIN` matches the board's onboard WS2812 (default GPIO48) and brightness is > 0 % in the web UI (Anleitung -> Helligkeit der Status-LED). White fast blink = OTA, blue breathing = hotspot/setup, amber slow = WiFi connecting, cyan = no printer configured, blue fast = MQTT connecting, violet slow = printer unreachable/fake mode, green = all good |
 | Bambu Studio can't connect | Point LAN mode at the gateway's IP on port 8883 with the printer access code. The gateway is announced via SSDP/mDNS and terminates TLS with its generated certificate; set the printer model/serial on the Printer page first. Check the Guide page LED reference and that the gateway upstream is green |
@@ -439,7 +464,7 @@ unchanged, so FTPS clients negotiate TLS end-to-end with the printer.
 ## Limitations
 
 - **Concurrent MQTT clients**: up to 6 client slots total (TLS on 8883 and plain MQTT on 1883 share them). Large mbedTLS allocations (the ~16 KB TLS input/output buffers) are routed to PSRAM via `mbedtls_platform_set_calloc_free`, so RAM is no longer the bottleneck; the cap comes from lwIP's fixed 16-socket pool (5 TCP listeners, 3 UDP sockets, 1 upstream connection, 6 MQTT clients and 1 spare socket for the web UI). New TLS clients are still rejected if free internal heap is below `TLS_MIN_FREE_HEAP` (80 KB) as a safety margin.
-- **FTPS / Camera**: the TCP proxies do not terminate TLS. FTPS payloads pass through unchanged (end-to-end with the printer), and each service uses one upstream connection that is held open while at least one local client is connected.
+- **FTPS / Camera**: camera (6000) is a raw TCP forwarder; FTPS (990) is terminated and proxied by the gateway including its passive data channel. Only one FTPS control session is supported at a time. FTPS data transfers temporarily pause the plain 1883 listener to stay within the ESP32 lwIP socket budget (ArduinoOTA is disabled for the same reason).
 - **Security**: Local MQTT on port 1883 is plain TCP (no TLS) - use only on trusted networks. Port 8883 uses a gateway-generated self-signed certificate (CA at `/ca.pem`); upstream printer verification uses `setInsecure()` because LAN printer certificates are not in the ESP32 trust store.
 - **mDNS resolution**: ESP32-S3's `WiFi.hostByName()` does not resolve `.local` mDNS names. The gateway uses `MDNS.queryHost()` once station WiFi is up - resolution takes ~3 seconds per attempt.
 - **Fake printer mode** provides static placeholder values (`IDLE`, 25 °C) and is not a full printer emulator.
@@ -462,6 +487,4 @@ Independent community project — not affiliated with or endorsed by Bambu Lab. 
 
 ---
 
-<p align="center">
-  <sub>Built with ♥ for the 3D-printing community · <a href="https://www.bambutagger.de">bambutagger.de</a> · <a href="https://ko-fi.com/bambutagger">Support on Ko-fi</a></sub>
-</p>
+Built with ♥ for the 3D-printing community · [bambutagger.de](https://www.bambutagger.de) · [Support on Ko-fi](https://ko-fi.com/bambutagger)

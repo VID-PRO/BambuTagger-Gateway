@@ -1,6 +1,25 @@
 #include "tcp_proxy.h"
 #ifdef ESP32
 #include <ESPmDNS.h>
+#include <lwip/sockets.h>
+#include <errno.h>
+
+// Arduino WiFiClient::connected() calls recv(..., 0) and therefore does not
+// detect an orderly FIN from the peer. Probe the socket with MSG_PEEK so stale
+// camera/FTPS clients release their sockets immediately.
+static bool proxyConnAlive(WiFiClient &c) {
+  if (!c.connected()) return false;
+  if (c.available() > 0) return true;
+  int fd = c.fd();
+  if (fd < 0) return false;
+  char b;
+  int r = recv(fd, &b, 1, MSG_DONTWAIT | MSG_PEEK);
+  if (r == 0) return false;
+  if (r < 0 && errno != EWOULDBLOCK && errno != EAGAIN && errno != ENOENT) return false;
+  return true;
+}
+#else
+static bool proxyConnAlive(WiFiClient &c) { return c.connected(); }
 #endif
 
 TcpProxy::TcpProxy(const char *name, uint16_t localPort, const char *remoteHost,
@@ -32,12 +51,12 @@ void TcpProxy::loop() {
   while (acceptClient() >= 0) {}
 
   if (activeClients() == 0) {
-    if (_upstream.connected()) _upstream.stop();
+    if (proxyConnAlive(_upstream)) _upstream.stop();
     _disconnected = true;
     return;
   }
 
-  if (!_upstream.connected()) {
+  if (!proxyConnAlive(_upstream)) {
     if (!_disconnected) {
       // Upstream was lost: close existing clients so they reconnect cleanly.
       disconnectAll();
@@ -51,7 +70,7 @@ void TcpProxy::loop() {
         _disconnected = false;
       }
     }
-    if (!_upstream.connected()) return;
+    if (!proxyConnAlive(_upstream)) return;
   }
 
   // forward upstream -> all downstream (broadcast)
@@ -60,7 +79,7 @@ void TcpProxy::loop() {
   // forward downstream -> upstream (round-robin one client at a time)
   for (uint8_t i = 0; i < _maxClients; i++) {
     if (!_clients[i].active) continue;
-    if (!_clients[i].local->connected()) {
+    if (!proxyConnAlive(*_clients[i].local)) {
       disconnectClient(i);
       continue;
     }
@@ -154,7 +173,7 @@ void TcpProxy::disconnectAll() {
 
 void TcpProxy::forwardUpToDown() {
   if (!_upstream.available()) return;
-  uint8_t buf[512];
+  uint8_t buf[4096];
   int len = _upstream.read(buf, sizeof(buf));
   if (len <= 0) return;
   for (uint8_t i = 0; i < _maxClients; i++) {
@@ -166,7 +185,7 @@ void TcpProxy::forwardUpToDown() {
 
 void TcpProxy::forwardDownToUp(int idx) {
   if (!_clients[idx].local->available()) return;
-  uint8_t buf[512];
+  uint8_t buf[1024];
   int len = _clients[idx].local->read(buf, sizeof(buf));
   if (len <= 0) return;
   _upstream.write(buf, len);

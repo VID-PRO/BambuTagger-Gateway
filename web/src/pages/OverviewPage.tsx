@@ -79,7 +79,7 @@ export function OverviewPage() {
       icon: <FileUp size={18} />,
       name: 'FTPS',
       port: 990,
-      desc: 'Weiterleitung der Dateiübertragung an den Drucker',
+      desc: 'TLS-Proxy inkl. Passiv-Datenkanal',
       value: `${host}:990`,
     },
   ];

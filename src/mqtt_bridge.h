@@ -39,6 +39,11 @@ public:
   void rebind();
   void loop();
   bool isConnected();
+  // Temporarily release the plain MQTT listener socket while an FTPS data
+  // channel needs the gateway's limited lwIP socket slots. Existing plain
+  // clients stay connected; only new plain connections wait briefly.
+  void pausePlainServer();
+  void resumePlainServer();
   MqttStatus getStatus();
   int activeClients() const;
   unsigned long forwardedMessages() const { return _forwarded; }
@@ -66,6 +71,7 @@ private:
   unsigned long _reconnectDelay = 5000;
   unsigned long _forwarded = 0;
   bool _lastConnectFailed = false;
+  bool _plainPaused = false;
   GatewayConfig *_cfg;
 
 #ifdef ESP32

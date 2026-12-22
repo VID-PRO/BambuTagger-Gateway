@@ -76,12 +76,31 @@ void MqttBridge::rebind() {
   _localServer.close();
   _localServer.begin();
   _localServer.setNoDelay(true);
+  _plainPaused = false;
   WiFiClient drain = _localServer.accept();
   _tlsServer.close();
   _tlsServer.begin();
   _tlsServer.setNoDelay(true);
   WiFiClient drainTls = _tlsServer.accept();
   Serial.println("MQTT: servers rebound (drained)");
+}
+
+void MqttBridge::pausePlainServer() {
+  if (_plainPaused) return;
+  _plainPaused = true;
+  _localServer.close();
+  _tlsServer.close();
+  Serial.println("MQTT: MQTT listeners paused (FTPS data transfer)");
+}
+
+void MqttBridge::resumePlainServer() {
+  if (!_plainPaused) return;
+  _plainPaused = false;
+  _localServer.begin();
+  _localServer.setNoDelay(true);
+  _tlsServer.begin();
+  _tlsServer.setNoDelay(true);
+  Serial.println("MQTT: MQTT listeners resumed");
 }
 
 void MqttBridge::begin(GatewayConfig *cfg) {

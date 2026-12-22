@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "../config.h"
+#include "../ftps_proxy.h"
 #include "../logbuf.h"
 #include "../mqtt_bridge.h"
 #include "../tcp_proxy.h"
@@ -18,7 +19,7 @@
 
 extern MqttBridge mqtt;
 extern TcpProxy camProxy;
-extern TcpProxy ftpsProxy;
+extern FtpsProxy ftpsProxy;
 extern char _displayName[];
 
 #define EEPROM_SIZE 512

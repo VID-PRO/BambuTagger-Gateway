@@ -213,7 +213,7 @@ export function GuidePage() {
             <span className="gw-port-icon"><Router size={18} /></span>
             <div className="gw-port-copy">
               <strong>FTPS</strong>
-              <span className="muted small">Weiterleitung der Dateiübertragung</span>
+              <span className="muted small">TLS-Proxy inkl. Passiv-Datenkanal</span>
               <code className="gw-port-value">{addr}:990</code>
             </div>
             <button type="button" className="icon-btn gw-copy-btn" aria-label="FTPS-Adresse kopieren" onClick={() => void copy(`${addr}:990`, 'FTPS')}>

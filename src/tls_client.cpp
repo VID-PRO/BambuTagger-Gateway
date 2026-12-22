@@ -4,6 +4,8 @@
 #include <esp_heap_caps.h>
 #include <mbedtls/error.h>
 #include <mbedtls/platform.h>
+#include <lwip/sockets.h>
+#include <errno.h>
 
 #define TAG "TLS"
 
@@ -255,6 +257,7 @@ int TlsWiFiClient::read(uint8_t *buf, size_t size) {
       int r = mbedtls_ssl_read(&_ssl, buf, size);
       if (r >= 0) {
         total += r;
+        if (r == 0) _ok = false;  // clean TLS EOF
       } else if (r == MBEDTLS_ERR_SSL_WANT_READ) {
       // Retry only if mbedTLS has buffered record data or TCP has raw data.
       // If neither has data, no point retrying — nothing will arrive.
@@ -275,6 +278,7 @@ int TlsWiFiClient::read(uint8_t *buf, size_t size) {
         return total > 0 ? (int)total : -1;
       }
     } else if (r == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
+      _ok = false;
       return total > 0 ? (int)total : -1;
     } else {
       char errbuf[128];
@@ -304,8 +308,16 @@ void TlsWiFiClient::setLabel(const char *label) {
 }
 
 uint8_t TlsWiFiClient::connected() {
-  if (!_ok && _tcp) return _tcp->connected();
-  return _ok && _tcp && _tcp->connected();
+  if (!_ok || !_tcp) return false;
+  if (!_tcp->connected()) return false;
+  if (_tcp->available() > 0) return true;
+  int fd = _tcp->fd();
+  if (fd < 0) return false;
+  char b;
+  int r = recv(fd, &b, 1, MSG_DONTWAIT | MSG_PEEK);
+  if (r == 0) return false;
+  if (r < 0 && errno != EWOULDBLOCK && errno != EAGAIN && errno != ENOENT) return false;
+  return true;
 }
 
 TlsWiFiClient::operator bool() { return _ok && _tcp && (*_tcp); }
