@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://www.bambutagger.de"><img alt="BambuTagger" src="https://img.shields.io/badge/BambuTagger-Project-00C64D?style=flat-square"></a>
   <img alt="Platform" src="https://img.shields.io/badge/Platform-ESP32--S3-2D2D2D?style=flat-square">
-  <img alt="Framework" src="https://img.shields.io/badge/Framework-Arduino-2D2D2D?style=flat-square">
+  <img alt="Framework" src="https://img.shields.io/badge/Framework-ESP--IDF_5.5_%2B_Arduino_3.3-2D2D2D?style=flat-square">
   <img alt="Web UI" src="https://img.shields.io/badge/Web_UI-React_%2B_Vite-61DAFB?style=flat-square">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square"></a>
   <a href="https://ko-fi.com/bambutagger"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white"></a>
@@ -153,7 +153,7 @@ Bambu Lab printers accept **3 simultaneous connections**. Once that limit is hit
 
 | Component | Notes | Buy |
 | --- | --- | --- |
-| **ESP32-S3 board** | ESP32-S3-DevKitC-1 (or compatible board with ≥8 MB flash and onboard WS2812 on GPIO48) | [Espressif](https://www.espressif.com/) |
+| **ESP32-S3 board** | Seeed Studio XIAO ESP32S3 (8 MB flash, 8 MB Octal PSRAM) or compatible ESP32-S3 board with 8 MB flash, PSRAM and WS2812 on GPIO48 | [Seeed Studio](https://www.seeedstudio.com/XIAO-ESP32S3-p-5627.html) |
 | 5V power supply | USB-C (ESP32-S3) | — |
 
 ### Specifications
@@ -197,8 +197,11 @@ different pin (or not present), adjust `GATEWAY_LED_PIN` / `GATEWAY_LED_COUNT`.
 | --- | --- | --- |
 | `PubSubClient` | ^2.8 | Upstream MQTT connection to printer |
 | `ArduinoJson` | ^7.4 | JSON parsing |
+| `Adafruit NeoPixel` | ^1.12 | Onboard WS2812 status LED |
 
-**ESP32-S3 built-in:** `WiFi`, `WebServer`, `ESPmDNS`, `HTTPClient`, `WiFiClientSecure`, `Update` (OTA via web UI / GitHub; ArduinoOTA is disabled to keep a UDP socket free for the FTPS/ socket budget)
+**Framework:** `espressif32@8.0.0` with `framework = espidf, arduino` — Arduino core 3.3.12 runs as an ESP-IDF 5.5.5 component, so lwIP/mbedTLS are rebuilt from ESP-IDF source with the project's `sdkconfig.defaults` instead of using the prebuilt Arduino core's fixed 16-socket limit.
+
+**ESP32-S3 built-in:** `WiFi`, `WebServer`, `ESPmDNS`, `HTTPClient`, `WiFiClientSecure`, `Update` (OTA via web UI / GitHub; ArduinoOTA is disabled to keep a UDP socket free for the FTPS/camera socket budget)
 
 ### Building
 
@@ -214,30 +217,43 @@ npm run build
 cd ..
 python scripts/embed_web.py
 
-# 2. Build for ESP32-S3 (PlatformIO, espressif32@8.0.0; Arduino core 3.3.12
-#    als ESP-IDF-5.5.5-Komponente mit eigenem sdkconfig.defaults)
+# 2. Build the firmware:
+#    PlatformIO espressif32@8.0.0, Arduino core 3.3.12 as ESP-IDF 5.5.5 component,
+#    project sdkconfig.defaults (40 lwIP sockets) and partitions.csv (8 MB layout).
+#    The first mixed build compiles the ESP-IDF components and takes several minutes.
 pio run -e esp32-s3
 
-# 3. Flash ESP32-S3
+# 3. Flash ESP32-S3 (XIAO ESP32-S3; use your serial port, e.g. COM12 or /dev/ttyACM0)
 pio run -e esp32-s3 -t upload --upload-port /dev/ttyACM0
 
-# Monitor
+# Monitor UART0 / CH343 serial output
 pio device monitor -b 115200
 ```
 
+> If you are switching from the old Arduino-only build, remove the stale build
+> directory once (`Remove-Item -Recurse -Force .pio/build/esp32-s3` on Windows or
+> `rm -rf .pio/build/esp32-s3`) before running `pio run`.
+
+The mixed build generates `sdkconfig.esp32-s3`, `managed_components/` and
+`dependencies.lock` locally for the ESP-IDF component manager; these are
+ignored by git. `CMakeLists.txt` and `src/CMakeLists.txt` are project files
+(the latter only compiles `.c`/`.cpp`, ignoring macOS AppleDouble files).
+
 For release builds the workflow patches `firmware.bin` to QIO flash mode with
 `scripts/fix_qio.py`. After the first USB flash, updates can be installed from
-the **Firmware** page (GitHub release or manual `.bin` upload).
+the **Firmware** page (GitHub release or manual `.bin` upload / OTA).
 
-### Board Settings (platformio.ini)
+### Board Settings (`platformio.ini`)
 
 | Setting | ESP32-S3 |
 | --- | --- |
-| Board | `xiao_esp32s3_gateway` (custom board JSON based on Seeed XIAO ESP32S3, UART0/CH343 logging) |
-| Flash Mode | `qio` |
-| Framework | `espidf, arduino` (Arduino core 3.3.12 as ESP-IDF 5.5.5 component) |
+| Platform | `espressif32@8.0.0` |
+| Board | `xiao_esp32s3_gateway` — custom board JSON in `boards/xiao_esp32s3_gateway.json` based on Seeed XIAO ESP32S3 with UART0/CH343 logging (`ARDUINO_USB_CDC_ON_BOOT=0`) |
+| Flash Mode | `qio`, 8 MB |
+| Framework | `espidf, arduino` — Arduino core 3.3.12 as ESP-IDF 5.5.5 component |
+| Partition table | `partitions.csv` — identical 8 MB layout to the earlier build (NVS/EEPROM stays intact) |
+| SDK config | `sdkconfig.defaults` — 8 MB QIO flash, 240 MHz, Octal PSRAM, `CONFIG_ARDUINO_VARIANT="XIAO_ESP32S3"`, loop stack 24576, mbedTLS PSK modes, `CONFIG_LWIP_MAX_SOCKETS=40` (plus TCP/UDP PCB limits 64/32/32/16) |
 | Monitor Speed | 115200 |
-| lwIP sockets | `CONFIG_LWIP_MAX_SOCKETS=40` in `sdkconfig.defaults` (instead of the 16-socket prebuilt Arduino limit) |
 | Serial / USB CDC | UART logging via CH343 at 115200 baud (`ARDUINO_USB_CDC_ON_BOOT=0` in the custom board JSON) |
 
 ---
@@ -360,20 +376,32 @@ same socket-budget reason - firmware updates use the web UI or GitHub OTA.
 
 ```text
 BambuTagger-Gateway/
-├── platformio.ini              # Build configuration (espressif32@6.12.0)
-├── scripts/embed_web.py        # Embeds web/dist gzip-compressed into src/web_assets.*
-├── web/                        # React + TypeScript + Vite web UI
-│   └── src/pages/              # Übersicht, Drucker, Netzwerk, Anleitung, Firmware
+├── platformio.ini                 # Build configuration (espressif32@8.0.0, espidf + arduino)
+├── sdkconfig.defaults             # ESP-IDF config: 40 lwIP sockets, PSRAM, PSK, etc.
+├── partitions.csv                 # 8 MB flash layout (same NVS/EEPROM offsets as before)
+├── CMakeLists.txt                 # ESP-IDF project entry (mixed framework)
+├── boards/
+│   └── xiao_esp32s3_gateway.json  # Custom XIAO ESP32S3 board (UART0/CH343 logging)
+├── scripts/
+│   ├── embed_web.py               # Embeds web/dist gzip-compressed into src/web_assets.*
+│   ├── version.py                 # Injects firmware version before builds
+│   └── fix_qio.py                 # Patches release firmware.bin to QIO flash mode
+├── web/                           # React + TypeScript + Vite web UI
+│   └── src/pages/                 # Übersicht, Drucker, Netzwerk, Anleitung, Firmware
 └── src/
-    ├── config.h                # Printer credentials, WiFi, hostname default, port limits
-    ├── main.cpp                # Entry point, WiFi setup, LED, bridge init, mDNS
-    ├── logbuf.h                # Ring buffer for the web system log
-    ├── mqtt_bridge.h/.cpp      # MQTT multiplexer (upstream + downstream + fake printer)
-    ├── tcp_proxy.h/.cpp        # Generic TCP forwarder (camera)
-    ├── ftps_proxy.h/.cpp       # TLS-aware FTPS proxy (control + PASV data channel)
-    ├── web_assets.h/.cpp       # Generated by scripts/embed_web.py
+    ├── CMakeLists.txt             # Project component (C/C++ sources only, excludes ._*)
+    ├── config.h                   # Printer credentials, WiFi, hostname, port limits
+    ├── main.cpp                   # Entry point, WiFi setup, LED, bridge init, mDNS
+    ├── logbuf.h                   # Ring buffer for the web system log
+    ├── mqtt_bridge.h/.cpp         # MQTT multiplexer (upstream + downstream + fake printer)
+    ├── tcp_proxy.h/.cpp           # Generic TCP forwarder (camera)
+    ├── ftps_proxy.h/.cpp          # TLS-aware FTPS proxy (control + PASV data channel)
+    ├── tls_client.h/.cpp          # TLS server client, PSRAM mbedTLS allocator
+    ├── certgen.h/.cpp             # Bambu-style certificate generation
+    ├── mbedtls_compat.h           # mbedTLS internal struct compatibility header
+    ├── web_assets.h/.cpp          # Generated by scripts/embed_web.py
     └── ui/
-        └── webconfig.h         # JSON API, OTA, SPA/captive serving, EEPROM config
+        └── webconfig.h            # JSON API, OTA, SPA/captive serving, EEPROM config
 ```
 
 ---
