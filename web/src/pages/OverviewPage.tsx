@@ -65,7 +65,7 @@ export function OverviewPage() {
       icon: <Radio size={18} />,
       name: 'MQTT (lokale Tools)',
       port: 1883,
-      desc: 'Unverschlüsselt, bis zu 6 Slots über eine Upstream-Verbindung',
+      desc: 'Unverschlüsselt, bis zu 10 Slots über eine Upstream-Verbindung',
       value: `${host}:1883`,
     },
     {

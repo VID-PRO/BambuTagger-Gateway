@@ -14,8 +14,7 @@
 // replies to point back at the gateway and proxies the data channel as well.
 //
 // Both the control and data connections from clients reuse the gateway's
-// existing port 990 listener (the rewritten PASV port is 990), which keeps the
-// lwIP socket usage within the 16-socket budget of the Arduino core.
+// existing port 990 listener (the rewritten PASV port is 990).
 class FtpsProxy {
 public:
   FtpsProxy();

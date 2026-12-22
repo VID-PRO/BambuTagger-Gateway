@@ -7,3 +7,8 @@ file(GLOB_RECURSE app_sources
 )
 idf_component_register(SRCS ${app_sources}
     INCLUDE_DIRS "${CMAKE_CURRENT_LIST_DIR}")
+
+# The TLS diagnostics in tls_client.cpp / ftps_proxy.cpp inspect mbedTLS
+# connection state. Apply the private-access switch only to this component so
+# other IDF components (which define it themselves) do not see a redefinition.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE MBEDTLS_ALLOW_PRIVATE_ACCESS)

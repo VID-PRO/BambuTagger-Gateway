@@ -475,8 +475,8 @@ static void startStationServices(GatewayConfig *cfg) {
   startMdnsServices(cfg);
 
   // ArduinoOTA is intentionally not started: its UDP socket is reserved for
-  // the FTPS data channel within lwIP's fixed 16-socket budget. OTA firmware
-  // updates remain available through the Web UI (manual upload / GitHub).
+  // the FTPS data channel. OTA firmware updates remain available through the
+  // Web UI (manual upload / GitHub).
   (void)ArduinoOTA;
   Serial.printf("After mDNS — heap: %u\n", (unsigned)ESP.getFreeHeap());
 }

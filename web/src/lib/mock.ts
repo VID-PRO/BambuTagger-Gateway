@@ -108,8 +108,8 @@ export class MockBackend implements Backend {
         mqttMessages: this.sim.mqttMessages,
         camClients: this.sim.camClients,
         ftpsClients: this.sim.ftpsClients,
-        maxMqttClients: 6,
-        maxTcpClients: 6,
+        maxMqttClients: 10,
+        maxTcpClients: 8,
       },
       ota: { active: false, progress: 0, error: '' },
     };

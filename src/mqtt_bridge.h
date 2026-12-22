@@ -40,7 +40,7 @@ public:
   void loop();
   bool isConnected();
   // Temporarily release the plain MQTT listener socket while an FTPS data
-  // channel needs the gateway's limited lwIP socket slots. Existing plain
+  // channel claims its upstream/downstream sockets. Existing plain
   // clients stay connected; only new plain connections wait briefly.
   void pausePlainServer();
   void resumePlainServer();
