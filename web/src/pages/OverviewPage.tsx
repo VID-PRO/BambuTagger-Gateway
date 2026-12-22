@@ -65,7 +65,7 @@ export function OverviewPage() {
       icon: <Radio size={18} />,
       name: 'MQTT (lokale Tools)',
       port: 1883,
-      desc: 'Unverschlüsselt, bis zu 8 Slots über eine Upstream-Verbindung',
+      desc: 'Unverschlüsselt, bis zu 6 Slots über eine Upstream-Verbindung',
       value: `${host}:1883`,
     },
     {
@@ -148,9 +148,9 @@ export function OverviewPage() {
 
       <div className="stat-grid">
         <StatTile
-          label="MQTT-Clients"
+          label="Lokale MQTT-Clients"
           value={`${g.mqttClients} / ${g.maxMqttClients}`}
-          sub={`${g.mqttMessages} Nachrichten weitergeleitet`}
+          sub={`${g.mqttMessages} Nachrichten · TLS 8883 / 1883`}
           tone={g.mqttClients > 0 ? 'accent' : undefined}
         />
         <StatTile label="Kamera-Clients" value={`${g.camClients} / ${g.maxTcpClients}`} sub="Live-Stream geteilt" tone={g.camClients > 0 ? 'accent' : undefined} />
@@ -249,7 +249,7 @@ export function OverviewPage() {
               <span className="help-icon"><Server size={16} /></span>
               <div>
                 <strong>Ein Drucker, viele Clients</strong>
-                <span className="muted small">Das Gateway verbindet sich pro Dienst einmal mit dem Drucker und verteilt die Daten an bis zu {g.maxMqttClients} MQTT-Clients.</span>
+                <span className="muted small">Das Gateway verbindet sich pro Dienst einmal mit dem Drucker und verteilt die Daten an bis zu {g.maxMqttClients} lokale MQTT-Clients.</span>
               </div>
             </div>
           </div>

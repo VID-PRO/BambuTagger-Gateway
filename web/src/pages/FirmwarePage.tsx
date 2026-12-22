@@ -70,8 +70,9 @@ export function FirmwarePage() {
         const r = await k.checkRelease();
         setRelease(r);
         if (r.tag === '?') {
-          if (!silent) setGhError('GitHub-Release konnte nicht abgefragt werden. Ist das WLAN verbunden?');
-          else setGhError('Release-Prüfung nicht möglich (kein WLAN).');
+          const reason = r.error ? `: ${r.error}` : '';
+          if (!silent) setGhError(`GitHub-Release konnte nicht abgefragt werden${reason}`);
+          else setGhError(`Release-Prüfung nicht möglich${reason}`);
         } else {
           setGhError(null);
         }

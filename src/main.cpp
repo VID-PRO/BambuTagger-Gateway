@@ -387,6 +387,7 @@ void setup() {
   // ESP32-S3 native USB CDC needs time to enumerate before any output
   delay(3000);
   Serial.println("\n\nBambuTagger Gateway " VERSION);
+  tlsEnablePsramAllocator();
 
   // Load config first (EEPROM only, no lwIP needed)
   webconfigInit();

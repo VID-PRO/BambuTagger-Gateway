@@ -109,8 +109,8 @@ export function GatewayRail({ compact = false }: { compact?: boolean }) {
         <div className="gw-service-row">
           <span className="gw-service-icon"><Radio size={15} /></span>
           <span className="gw-service-copy">
-            <strong>MQTT-Clients</strong>
-            <span>Port 1883 &amp; 8883</span>
+            <strong>Lokale MQTT-Clients</strong>
+            <span>TLS 8883 &amp; Klartext 1883</span>
           </span>
           <Badge tone={g.mqttClients > 0 ? 'accent' : 'neutral'}>
             {g.mqttClients} / {g.maxMqttClients}

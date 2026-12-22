@@ -68,10 +68,14 @@ struct GatewayConfig {
 #define CAM_PRINTER_PORT      6000
 
 // Limits
-#define MAX_MQTT_CLIENTS      8
+// lwIP is built with 16 socket slots. The gateway permanently holds nine:
+// 5 TCP listeners (Web, MQTT plain/TLS, camera, FTPS), 3 UDP sockets
+// (SSDP, mDNS, ArduinoOTA) and the upstream TLS connection to the printer.
+// Six MQTT client slots leave one socket free for the web UI / OTA.
+#define MAX_MQTT_CLIENTS      6
 // Minimum free internal heap (bytes) before accepting another TLS client.
-// Each downstream TLS session needs ~35 KB of internal RAM; admitting one
-// more when headroom is low starves lwIP/WiFi and can drop the network link.
+// Large TLS record buffers are allocated in PSRAM, but keep a safety margin
+// for lwIP, WiFi and the web server.
 #define TLS_MIN_FREE_HEAP     80000
 #define MAX_TCP_CLIENTS       6
 #define MQTT_BUFFER_SIZE      20480

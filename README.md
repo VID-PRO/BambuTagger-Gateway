@@ -76,6 +76,7 @@ After boot, the gateway creates a WiFi network named **`BambuTagger-Gateway`** (
 ### 3. Configure Printer Settings
 
 From the web UI, go to the **Printer** page and enter:
+
 - **Hostname / IP** — your printer's LAN IP address
 - **Access Code** — 8-digit code from your printer's Settings → Network page
 - **Serial Number** — found in Settings → General → Machine Info
@@ -86,6 +87,7 @@ Click **Save & Reboot**. After reboot, check the Dashboard — **Printer Link** 
 ### 4. Set Up Bambu Studio
 
 Open Bambu Studio -> **Prepare** tab -> click the printer icon -> **Add Printer**. The gateway announces itself via SSDP and mDNS like a real Bambu printer. Choose **LAN** mode and enter:
+
 - **IP Address**: the gateway's IP (shown on the Dashboard)
 - **Access Code**: your printer's access code
 - **Serial**: use the discovered gateway serial, or your existing printer serial - the bridge accepts both in `device/<serial>/...` topics
@@ -99,8 +101,8 @@ The gateway multiplexes all clients over **one** upstream MQTT/TLS connection to
 ## Features
 
 | Category | Details |
-|---|---|
-| **MQTT multiplexer** | One upstream MQTT/TLS connection to the printer; local clients can share it via **1883** (plain) and **8883** (TLS terminated by the gateway). Up to 8 client slots; because each TLS session needs ~35 KB of internal RAM, new TLS connections are only admitted while at least 80 KB heap is free (typically 3 concurrent TLS clients) |
+| --- | --- |
+| **MQTT multiplexer** | One upstream MQTT/TLS connection to the printer; local clients can share it via **1883** (plain) and **8883** (TLS terminated by the gateway). Up to 6 local client slots. Large mbedTLS record buffers (~16 KB per direction per session) are allocated in PSRAM via a runtime allocator hook, so all slots can be used for TLS clients. The slot count is bounded by lwIP's 16-socket pool (listeners, discovery, OTA, upstream link plus one spare socket for the web UI). A safety guard still requires `TLS_MIN_FREE_HEAP` (80 KB) free internal heap before admitting a new TLS client |
 | **TLS termination** | Port 8883 terminates TLS on the gateway with a generated Bambu-style self-signed certificate chain (serial as CN, IP SAN, Bambu OIDs). CA certificate at `/ca.pem`. Port 1883 is plain TCP for trusted LAN tools |
 | **Printer discovery** | SSDP (UDP 2021 multicast NOTIFY every 4 s + M-SEARCH replies) and mDNS (`_bambu._tcp`) advertise the gateway as a Bambu printer. Model IDs match Bambu Studio: P2S `N7`, P1S `C12`, P1P `C11`, X1C `BL-P001`, X1E `C13`, A1 `N2S`, A1 Mini `N1`, A2L `N9`; display name `3DP-xxx-yyy` |
 | **Camera broadcast** | Single upstream connection to printer camera stream; broadcasts to all connected local clients (proxy connects lazily when a local client is present) |
@@ -114,27 +116,28 @@ The gateway multiplexes all clients over **one** upstream MQTT/TLS connection to
 | **Auto-update** | One-click firmware update from latest GitHub release, manual OTA upload and OTA status LED |
 | **Fake printer mode** | When the real printer is unreachable the gateway stays online and answers Bambu Studio MQTT queries (`get_version`, `pushall`) on any `device/X/request` topic and sends printer identity on subscribe |
 | **Status LED** | Onboard WS2812 RGB LED (GPIO48) shows boot, OTA, hotspot/setup, WiFi, printer, unreachable and ready states; brightness adjustable 0-100 % in the web UI (stored in EEPROM) |
+
 ---
 
 ## How It Works
 
 Bambu Lab printers accept **3 simultaneous connections**. Once that limit is hit, new clients are rejected. This gateway connects as a **single client per service** and lets many local clients share those connections.
 
-```
-????????????????????      ????????????????????????????      ???????????????????
-? Bambu Studio     ??????>?                          ??????>?                 ?
-? (TLS 8883)       ?      ?  ESP32-S3 Gateway        ?      ?  Bambu Lab      ?
-? Knomi / Status   ?      ?  ??????????????????????  ?      ?  Printer        ?
-? MQTT Client 1..n ??????>?  ? MqttBridge         ?????????>?  ?????????????  ?
-? (TLS 8883 /      ?      ?  ? 1883 plain +       ?  ?      ?  ? MQTT 8883 ?  ?
-?  plain 1883)     ?      ?  ? 8883 TLS (server)  ?  ?      ?  ?????????????  ?
-?      ...         ?      ?  ??????????????????????  ?      ?  ? Camera    ?  ?
-????????????????????      ?  ? SSDP / mDNS        ?  ?      ?  ? Stream    ?  ?
-? Camera Client(s) ??????>?  ? discovery          ?  ?      ?  ?????????????  ?
-? (6000)           ?      ?  ??????????????????????  ?      ?  ? FTPS 990  ?  ?
-????????????????????      ?  ? Camera Proxy       ?????????>?  ?????????????  ?
-? FTP Client(s)    ??????>?  ? FTPS Proxy         ?????????>?                 ?
-????????????????????      ????????????????????????????      ???????????????????
+```text
+--------------------      ----------------------------      -------------------
+| Bambu Studio     |----->|                          |----->|                 |
+| (TLS 8883)       |      |  ESP32-S3 Gateway        |      |  Bambu Lab      |
+| Knomi / Status   |      |  ----------------------  |      |  Printer        |
+| MQTT Client 1..n |----->|  | MqttBridge         |--|----->|  -------------  |
+| (TLS 8883 /      |      |  | 1883 plain +       |  |      |  | MQTT 8883 |  |
+|  plain 1883)     |      |  | 8883 TLS (server)  |  |      |  |-----------|  |
+|      ...         |      |  |--------------------|  |      |  | Camera    |  |
+|------------------|      |  | SSDP / mDNS        |  |      |  | Stream    |  |
+| Camera Client(s) |----->|  | discovery          |  |      |  |           |  |
+| (6000)           |      |  |--------------------|  |      |  | FTPS 990  |  |
+|------------------|      |  | Camera Proxy       |--|----->|  -------------  |
+| FTP Client(s)    |----->|  | FTPS Proxy         |--|----->|                 |
+--------------------      ----------------------------      -------------------
 ```
 
 > [!NOTE]
@@ -151,16 +154,16 @@ Bambu Lab printers accept **3 simultaneous connections**. Once that limit is hit
 ### Bill of Materials
 
 | Component | Notes | Buy |
-|---|---|---|
+| --- | --- | --- |
 | **ESP32-S3 board** | ESP32-S3-DevKitC-1 (or compatible board with ≥8 MB flash and onboard WS2812 on GPIO48) | [Espressif](https://www.espressif.com/) |
 | 5V power supply | USB-C (ESP32-S3) | — |
 
 ### Specifications
 
 | | ESP32-S3 |
-|---|---|
+| --- | --- |
 | MCU | Xtensa LX7 dual-core (240 MHz) |
-| RAM | 512 KB SRAM + 2 MB PSRAM |
+| RAM | 512 KB SRAM + 8 MB PSRAM (large TLS buffers for upstream/downstream sessions are allocated in PSRAM) |
 | Flash | 8 MB (QIO 80 MHz) |
 | WiFi | 802.11 b/g/n, AP + Station simultaneous |
 | Status LED | Onboard WS2812 RGB, data on GPIO48 (`GATEWAY_LED_PIN` in `src/config.h`) |
@@ -168,7 +171,7 @@ Bambu Lab printers accept **3 simultaneous connections**. Once that limit is hit
 ### LED Status Reference
 
 | Color & pattern | Meaning |
-|-----------------|---------|
+| ----------------- | --------- |
 | Orange, solid | Starting up (boot) |
 | White, fast blink (150 ms) | Firmware update (OTA) running |
 | Blue, breathing | Hotspot/setup mode - no home WiFi configured |
@@ -192,7 +195,7 @@ different pin (or not present), adjust `GATEWAY_LED_PIN` / `GATEWAY_LED_COUNT`.
 ### Required Libraries (PlatformIO)
 
 | Library | Version | Purpose |
-|---|---|---|
+| --- | --- | --- |
 | `PubSubClient` | ^2.8 | Upstream MQTT connection to printer |
 | `ArduinoJson` | ^7.4 | JSON parsing |
 
@@ -229,7 +232,7 @@ the **Firmware** page (GitHub release or manual `.bin` upload).
 ### Board Settings (platformio.ini)
 
 | Setting | ESP32-S3 |
-|---|---|
+| --- | --- |
 | Board | `seeed_xiao_esp32s3` |
 | Flash Mode | `qio` |
 | Framework | Arduino |
@@ -247,7 +250,7 @@ Changing the EEPROM layout (magic number) clears saved settings; re-enter them v
 ### Web UI
 
 | Page | Hash route | Description |
-|---|---|---|
+| --- | --- | --- |
 | Übersicht | `#/` | Live status, connected MQTT/camera/FTPS clients, service ports and connection data with copy buttons |
 | Drucker | `#/printer` | Printer host (IP/hostname validation), access code, serial number, model dropdown (P1S, P1P, P2S, X1C, X1E, A1, A1 Mini, A2L) |
 | Netzwerk | `#/network` | WLAN scan, station SSID/password (empty = hotspot only), network hostname (default `bambutagger-gateway`) |
@@ -260,7 +263,7 @@ gateway on the network, and `?demo=1` forces the browser demo mode.
 #### HTTP API (excerpt)
 
 | Method & path | Description |
-|---|---|
+| --- | --- |
 | `GET /api/meta` | Device info (version, build, chip, MAC, memory) |
 | `GET /api/status` | Live status (network, printer link, client counters, OTA state) |
 | `GET /api/config` | Printer, network and LED config (`led.brightness` in %, secrets only as `?Set` flags) |
@@ -279,7 +282,7 @@ Old HTML routes (`/setup`, `/config/settings`, `/config/wifi`, `/config/ota`) re
 ### Compile-time Defaults (`src/config.h`)
 
 | Setting | Default | Description |
-|---|---|---|
+| --- | --- | --- |
 | `PRINTER_HOST_DFLT` | `""` | Printer hostname or IP |
 | `PRINTER_CODE_DFLT` | `12345678` | Printer access code |
 | `PRINTER_SERIAL_DFLT` | `22E8BJ5B0000000` | Real printer serial (upstream MQTT) |
@@ -290,10 +293,11 @@ Old HTML routes (`/setup`, `/config/settings`, `/config/wifi`, `/config/ota`) re
 | `GATEWAY_LED_PIN` | `48` | Onboard WS2812 data pin |
 | `GATEWAY_LED_COUNT` | `1` | Number of WS2812 LEDs |
 | `GATEWAY_LED_BRIGHTNESS_PCT` | `20` | Default LED brightness in % (0-100); runtime value is stored in EEPROM and editable in the web UI |
-| `MAX_MQTT_CLIENTS` | `8` | Max simultaneous local MQTT client slots |
-| `TLS_MIN_FREE_HEAP` | `80000` | Minimum free internal heap (bytes) before a new TLS client is admitted |
+| `MAX_MQTT_CLIENTS` | `6` | Max simultaneous local MQTT client slots (lwIP socket budget reserves one socket for the web UI) |
+| `TLS_MIN_FREE_HEAP` | `80000` | Minimum free internal heap (bytes) before a new TLS client is admitted (safety margin; large TLS buffers live in PSRAM) |
 | `MQTT_BUFFER_SIZE` | `20480` | Upstream MQTT packet buffer (bytes); downstream packets larger than this are rejected |
 | `MAX_TCP_CLIENTS` | `6` | Max simultaneous camera/FTPS proxy clients per service |
+
 ---
 
 ## Client Connection
@@ -303,12 +307,12 @@ Old HTML routes (`/setup`, `/config/settings`, `/config/wifi`, `/config/ota`) re
 The gateway provides two downstream MQTT endpoints that share the same bridge:
 
 | Parameter | Port 1883 (plain TCP) | Port 8883 (TLS) |
-|---|---|---|
+| --- | --- | --- |
 | Broker / Host | Gateway IP (`192.168.4.1` or STA IP) | Same |
 | Port | `1883` - plain TCP | `8883` - TLS terminated by the gateway |
 | TLS | **Not encrypted** - local-only, trusted network | Gateway presents its generated Bambu-style certificate chain; CA at `http://<gateway>/ca.pem` |
 | Username / Password | none required | `bblp` / printer access code (as sent by Bambu clients) |
-| How it works | MqttBridge multiplexes one upstream connection across local clients. Both `device/<gatewaySerial>/...` and `device/<printerSerial>/...` topic prefixes are accepted and routed. | Same bridge with per-client TLS sessions. New TLS clients are only admitted while free heap >= `TLS_MIN_FREE_HEAP` (typically 3 concurrent TLS clients). |
+| How it works | MqttBridge multiplexes one upstream connection across local clients. Both `device/<gatewaySerial>/...` and `device/<printerSerial>/...` topic prefixes are accepted and routed. | Same bridge with per-client TLS sessions. Large TLS buffers are allocated in PSRAM, so up to 6 clients can connect via TLS (subject to the `TLS_MIN_FREE_HEAP` safety guard). |
 | Best for | Local tools / monitoring (cheap, no TLS memory overhead) | Bambu Studio / OrcaSlicer, BambuTagger-Knomi, BambuTagger-Status and other Bambu LAN clients |
 
 A client may keep the real printer serial from its existing configuration or use
@@ -321,7 +325,7 @@ the bridge stays online and serves fake-printer responses (`get_version`,
 ### Camera
 
 | Parameter | Gateway Value |
-|---|---|
+| --- | --- |
 | Host | `192.168.4.1` |
 | Port | `6000` |
 | Protocol | Raw TCP stream (forwarded from printer) |
@@ -329,7 +333,7 @@ the bridge stays online and serves fake-printer responses (`get_version`,
 ### FTPS
 
 | Parameter | Gateway Value |
-|---|---|
+| --- | --- |
 | Host | `192.168.4.1` |
 | Port | `990` |
 | Protocol | Raw TCP forwarder (TLS passthrough not implemented — see limitations) |
@@ -338,7 +342,7 @@ the bridge stays online and serves fake-printer responses (`get_version`,
 
 ## Project Structure
 
-```
+```text
 BambuTagger-Gateway/
 ├── platformio.ini              # Build configuration (espressif32@6.12.0)
 ├── scripts/embed_web.py        # Embeds web/dist gzip-compressed into src/web_assets.*
@@ -370,12 +374,12 @@ A multiplexing MQTT bridge for local tools and Bambu clients. It:
 5. **Routes upstream messages** - matches every local client subscription and forwards the payload. Upstream `device/<printerSerial>/...` topics are delivered to subscriptions using either the gateway serial or the printer serial, using the serial form the client subscribed to.
 6. **Translates downstream publishes** - payloads published by clients are forwarded to `device/<printerSerial>/request` on the upstream connection. In fake-printer mode (upstream down) the bridge synthesises `get_version` and `pushall` responses locally.
 7. **Manages upstream subscriptions** - subscribes/unsubscribes on the printer connection based on aggregated local demand; only unsubscribes when no local client still wants a topic; re-subscribes all active client topics after an upstream reconnect.
-8. **Protects the gateway** - new TLS sessions are rejected when free internal heap is below `TLS_MIN_FREE_HEAP` (80 KB), malformed/oversized downstream packets are dropped, and a WiFi watchdog reassociates if the station link becomes unhealthy.
+8. **Protects the gateway** - large mbedTLS allocations (TLS input/output record buffers) are routed to PSRAM via `mbedtls_platform_set_calloc_free`; new TLS sessions are rejected if free internal heap drops below `TLS_MIN_FREE_HEAP` (80 KB safety margin), malformed/oversized downstream packets are dropped, and a WiFi watchdog reassociates if the station link becomes unhealthy.
 
 #### Upstream MQTT
 
 | Parameter | Value |
-|---|---|
+| --- | --- |
 | Port | 8883 (TLS) |
 | Username | `bblp` |
 | Password | Printer access code |
@@ -410,14 +414,15 @@ store.
 
 Camera (6000) and FTPS (990) are raw TCP proxies: their payloads pass through
 unchanged, so FTPS clients negotiate TLS end-to-end with the printer.
+
 ---
 
 ## Troubleshooting
 
 | Symptom | Fix |
-|---|---|
+| --- | --- |
 | Gateway AP not visible | Check `GATEWAY_AP_SSID` is set; verify ESP powers on (serial monitor on the CH343 UART at 115200, 8N1); a station link loss restarts the AP automatically |
-| MQTT clients can't connect | Use the gateway IP with port `1883` (plain) or `8883` (TLS), not the printer IP. If a 4th TLS client is reset immediately, free heap is below `TLS_MIN_FREE_HEAP` (only ~3 concurrent TLS sessions fit in internal RAM) - disconnect another TLS client or use plain port 1883 for local tools |
+| MQTT clients can't connect | Use the gateway IP with port `1883` (plain) or `8883` (TLS), not the printer IP. All 6 slots are available to TLS clients (large TLS buffers use PSRAM); a new client is rejected if all 6 slots are occupied or free internal heap is below `TLS_MIN_FREE_HEAP` (80 KB) |
 | Clients connect but show no temperatures / stay on "connecting" | Make sure they subscribe to `device/<gatewaySerial>/report` or `device/<printerSerial>/report` (both are routed) and that the gateway upstream is connected (web UI status `printerLink: connected`, LED green). Knomi/Bambu clients request a full state with a `pushall` publish, which the bridge forwards upstream |
 | Upstream MQTT fails | Verify `PRINTER_HOST`, `PRINTER_ACCESS_CODE`, `PRINTER_SERIAL`; printer must be on the same network. Reconnect backoff is 5 -> 10 -> 20 -> 30 s; LED violet slow blink means the printer is unreachable and fake-printer mode is active |
 | Gateway unreachable / WiFi dropped | The WiFi watchdog reassociates when the link is unhealthy (RSSI < -92 dBm or no IP) and restarts the hotspot if station mode is lost; check serial logs for `WiFi:` messages and RSSI |
@@ -426,15 +431,17 @@ unchanged, so FTPS clients negotiate TLS end-to-end with the printer.
 | `DNS Failed for ...` in serial | ESP32-S3 doesn't resolve `.local` mDNS names via normal DNS - the gateway handles this via `MDNS.queryHost()` when the configured printer host ends in `.local` |
 | Status LED dark / wrong color | Check `GATEWAY_LED_PIN` matches the board's onboard WS2812 (default GPIO48) and brightness is > 0 % in the web UI (Anleitung -> Helligkeit der Status-LED). White fast blink = OTA, blue breathing = hotspot/setup, amber slow = WiFi connecting, cyan = no printer configured, blue fast = MQTT connecting, violet slow = printer unreachable/fake mode, green = all good |
 | Bambu Studio can't connect | Point LAN mode at the gateway's IP on port 8883 with the printer access code. The gateway is announced via SSDP/mDNS and terminates TLS with its generated certificate; set the printer model/serial on the Printer page first. Check the Guide page LED reference and that the gateway upstream is green |
+
 ---
 
 ## Limitations
 
-- **Concurrent TLS clients**: each downstream TLS session needs ~35 KB of internal RAM. New TLS clients are rejected while free heap is below `TLS_MIN_FREE_HEAP` (80 KB), which in practice allows about 3 simultaneous TLS clients on the ESP32-S3; plain MQTT (1883) clients are much cheaper.
+- **Concurrent MQTT clients**: up to 6 client slots total (TLS on 8883 and plain MQTT on 1883 share them). Large mbedTLS allocations (the ~16 KB TLS input/output buffers) are routed to PSRAM via `mbedtls_platform_set_calloc_free`, so RAM is no longer the bottleneck; the cap comes from lwIP's fixed 16-socket pool (5 TCP listeners, 3 UDP sockets, 1 upstream connection, 6 MQTT clients and 1 spare socket for the web UI). New TLS clients are still rejected if free internal heap is below `TLS_MIN_FREE_HEAP` (80 KB) as a safety margin.
 - **FTPS / Camera**: the TCP proxies do not terminate TLS. FTPS payloads pass through unchanged (end-to-end with the printer), and each service uses one upstream connection that is held open while at least one local client is connected.
 - **Security**: Local MQTT on port 1883 is plain TCP (no TLS) - use only on trusted networks. Port 8883 uses a gateway-generated self-signed certificate (CA at `/ca.pem`); upstream printer verification uses `setInsecure()` because LAN printer certificates are not in the ESP32 trust store.
 - **mDNS resolution**: ESP32-S3's `WiFi.hostByName()` does not resolve `.local` mDNS names. The gateway uses `MDNS.queryHost()` once station WiFi is up - resolution takes ~3 seconds per attempt.
 - **Fake printer mode** provides static placeholder values (`IDLE`, 25 °C) and is not a full printer emulator.
+
 ---
 
 ## License & Disclaimer

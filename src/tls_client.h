@@ -8,6 +8,13 @@
 #include <mbedtls/entropy.h>
 #include <mbedtls/ctr_drbg.h>
 
+// Route large mbedTLS allocations (mainly the ~16 KB TLS input/output record
+// buffers of each SSL context) into PSRAM. ESP-IDF's default allocator forces
+// all mbedTLS memory into internal RAM, which limits the gateway to roughly
+// three concurrent TLS clients. Small crypto/handshake allocations stay in
+// internal RAM.
+void tlsEnablePsramAllocator();
+
 class TlsWiFiClient : public WiFiClient {
 public:
   TlsWiFiClient();

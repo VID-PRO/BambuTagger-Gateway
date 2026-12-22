@@ -644,17 +644,22 @@ static int compareVersions(const String &a, const String &b) {
   return 0;
 }
 
-static String fetchLatestVersion() {
+struct ReleaseCheck {
+  String tag;
+  String error;
+};
+
+static ReleaseCheck fetchLatestVersion() {
+  ReleaseCheck out;
   WiFiClientSecure client;
   client.setInsecure();
-  client.setTimeout(5000);
+  client.setTimeout(5);
   HTTPClient http;
   http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
   http.setTimeout(10000);
   http.setUserAgent(F("BambuTagger-Gateway"));
   http.begin(client, F("https://api.github.com/repos/VID-PRO/BambuTagger-Gateway/releases/latest"));
   int code = http.GET();
-  String version;
   if (code == 200) {
     String body = http.getString();
     const char *key = "\"tag_name\":\"";
@@ -662,24 +667,36 @@ static String fetchLatestVersion() {
     if (start >= 0) {
       start += strlen(key);
       int end = body.indexOf('"', start);
-      if (end > start) version = body.substring(start, end);
+      if (end > start) out.tag = body.substring(start, end);
     }
+    if (out.tag.length() == 0) out.error = "Tag nicht in GitHub-Antwort gefunden";
+  } else {
+    String detail = HTTPClient::errorToString(code);
+    out.error = String("HTTP ") + code;
+    if (detail.length() > 0) out.error += " (" + detail + ")";
   }
   http.end();
-  return version;
+  return out;
 }
 
 static void handleApiRelease() {
-  String tag;
+  ReleaseCheck rc;
   bool canCheck = (strlen(_cfg.stationSsid) > 0) && WiFi.isConnected();
-  if (canCheck) tag = fetchLatestVersion();
+  if (canCheck) {
+    rc = fetchLatestVersion();
+  } else {
+    rc.error = "WLAN nicht verbunden";
+  }
   JsonDocument doc;
-  if (tag.length() == 0) {
+  if (rc.tag.length() == 0) {
+    if (rc.error.length() == 0) rc.error = "GitHub nicht erreichbar";
     doc["tag"] = "?";
     doc["update"] = false;
+    doc["error"] = rc.error;
+    logAdd('W', "GitHub-Release-Abfrage fehlgeschlagen: %s", rc.error.c_str());
   } else {
-    doc["tag"] = tag;
-    doc["update"] = compareVersions(tag, VERSION) > 0;
+    doc["tag"] = rc.tag;
+    doc["update"] = compareVersions(rc.tag, VERSION) > 0;
   }
   sendJson(200, doc);
 }
@@ -688,8 +705,14 @@ static void handleUpdateFromGithub() {
   bool canCheck = (strlen(_cfg.stationSsid) > 0) && WiFi.isConnected();
   if (!canCheck) return sendError(400, "WLAN nicht verbunden – GitHub-Update nicht möglich.");
   _otaUp.error[0] = '\0';
-  String latest = fetchLatestVersion();
-  if (latest.length() == 0) return sendError(502, "GitHub-Release konnte nicht abgefragt werden.");
+  ReleaseCheck rc = fetchLatestVersion();
+  if (rc.tag.length() == 0) {
+    String msg = String("GitHub-Release konnte nicht abgefragt werden: ") +
+                 (rc.error.length() > 0 ? rc.error : String("unbekannter Fehler"));
+    logAdd('E', "%s", msg.c_str());
+    return sendError(502, msg.c_str());
+  }
+  String latest = rc.tag;
   if (compareVersions(latest, VERSION) <= 0) {
     char msg[96];
     snprintf(msg, sizeof(msg), "Bereits aktuell (v%s).", VERSION);
@@ -707,7 +730,8 @@ static void handleUpdateFromGithub() {
   logAdd('I', "GitHub-Update %s wird geladen", latest.c_str());
   WiFiClientSecure client;
   client.setInsecure();
-  client.setTimeout(10000);
+  client.setTimeout(10);
+  client.setHandshakeTimeout(10);
   HTTPClient http;
   http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
   http.setTimeout(30000);

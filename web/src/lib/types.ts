@@ -113,6 +113,7 @@ export interface LogLine {
 export interface ReleaseInfo {
   tag: string;
   update: boolean;
+  error?: string;
 }
 
 export interface GithubUpdateResponse {

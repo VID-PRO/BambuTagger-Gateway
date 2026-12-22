@@ -414,6 +414,16 @@ int MqttBridge::acceptClient() {
     WiFiClient raw = _tlsServer.accept();
     if (raw) {
       if (!raw.connected()) { raw.stop(); return -1; }
+      int slot = -1;
+      for (int i = 0; i < MAX_MQTT_CLIENTS; i++) {
+        if (!_clients[i].active) { slot = i; break; }
+      }
+      if (slot < 0) {
+        Serial.printf("MQTT: TLS client from %s rejected (all %d slots in use)\n",
+                      raw.remoteIP().toString().c_str(), MAX_MQTT_CLIENTS);
+        raw.stop();
+        return -2;
+      }
       if (ESP.getFreeHeap() < TLS_MIN_FREE_HEAP) {
         Serial.printf("MQTT: TLS client from %s rejected (low heap %u)\n",
                       raw.remoteIP().toString().c_str(), (unsigned)ESP.getFreeHeap());
@@ -456,23 +466,17 @@ int MqttBridge::acceptClient() {
       // Feed the peeked byte back through the TLS client
       tls->feedData((uint8_t)peeked);
 
-      for (int i = 0; i < MAX_MQTT_CLIENTS; i++) {
-        if (!_clients[i].active) {
-          _clients[i].client = tls;
-          _clients[i].active = true;
-          _clients[i].isTls = true;
-          _clients[i].subCount = 0;
-          _clients[i].lastPid = 0;
-          _clients[i].lastActivity = millis();
-          char lbl[6];
-          snprintf(lbl, sizeof(lbl), "T%d", i);
-          tls->setLabel(lbl);
-          Serial.printf("MQTT: TLS client %d from %s\n", i, raw.remoteIP().toString().c_str());
-          return i;
-        }
-      }
-      delete tls;
-      return -2;
+      _clients[slot].client = tls;
+      _clients[slot].active = true;
+      _clients[slot].isTls = true;
+      _clients[slot].subCount = 0;
+      _clients[slot].lastPid = 0;
+      _clients[slot].lastActivity = millis();
+      char lbl[6];
+      snprintf(lbl, sizeof(lbl), "T%d", slot);
+      tls->setLabel(lbl);
+      Serial.printf("MQTT: TLS client %d from %s\n", slot, raw.remoteIP().toString().c_str());
+      return slot;
     }
   }
 
@@ -480,6 +484,17 @@ int MqttBridge::acceptClient() {
   {
     WiFiClient plain = _localServer.accept();
     if (!plain) return -1;
+
+    int slot = -1;
+    for (int i = 0; i < MAX_MQTT_CLIENTS; i++) {
+      if (!_clients[i].active) { slot = i; break; }
+    }
+    if (slot < 0) {
+      Serial.printf("MQTT: plain client from %s rejected (all %d slots in use)\n",
+                    plain.remoteIP().toString().c_str(), MAX_MQTT_CLIENTS);
+      plain.stop();
+      return -2;
+    }
 
     WiFiClient *c = new WiFiClient(plain);
     if (!c || !c->connected()) {
@@ -489,20 +504,13 @@ int MqttBridge::acceptClient() {
     c->setNoDelay(true);
     Serial.printf("MQTT: plain client from %s\n", c->remoteIP().toString().c_str());
 
-    for (int i = 0; i < MAX_MQTT_CLIENTS; i++) {
-      if (!_clients[i].active) {
-        _clients[i].client = c;
-        _clients[i].active = true;
-        _clients[i].isTls = false;
-        _clients[i].subCount = 0;
-        _clients[i].lastPid = 0;
-        _clients[i].lastActivity = millis();
-        return i;
-      }
-    }
-    c->stop();
-    delete c;
-    return -2;
+    _clients[slot].client = c;
+    _clients[slot].active = true;
+    _clients[slot].isTls = false;
+    _clients[slot].subCount = 0;
+    _clients[slot].lastPid = 0;
+    _clients[slot].lastActivity = millis();
+    return slot;
   }
 }
 
@@ -873,33 +881,49 @@ void MqttBridge::sendPublish(WiFiClient &c, const String &topic,
                              const uint8_t *payload, uint32_t len,
                              uint8_t qos) {
   uint16_t tlen = topic.length();
-  uint32_t totalRemaining = 2 + tlen + len;
-  uint8_t *hdr = new uint8_t[5 + 2 + tlen];
-  size_t n = 0;
-  hdr[n++] = (uint8_t)((3 << 4) | (qos << 1));
-  uint32_t v = totalRemaining;
+  uint32_t remaining = 2 + tlen + len + (qos > 0 ? 2 : 0);
+  uint8_t remHdr[4];
+  size_t remLen = 0;
+  uint32_t v = remaining;
   do {
     uint8_t b = v % 128;
     v /= 128;
     if (v > 0) b |= 0x80;
-    hdr[n++] = b;
+    remHdr[remLen++] = b;
   } while (v > 0);
-  hdr[n++] = (uint8_t)(tlen >> 8);
-  hdr[n++] = (uint8_t)(tlen & 0xFF);
-  for (uint16_t i = 0; i < tlen; i++) hdr[n++] = (uint8_t)topic[i];
-  c.write(hdr, n);
-  delete[] hdr;
-  if (len > 0) {
-    constexpr size_t CHUNK = 2048;
-    const uint8_t *p = payload;
-    uint32_t rem = len;
-    while (rem > 0) {
-      size_t chunk = (rem > CHUNK) ? CHUNK : rem;
-      c.write(p, chunk);
-      p += chunk;
-      rem -= chunk;
-    }
+
+  size_t total = 1 + remLen + 2 + tlen + (qos > 0 ? 2 : 0) + len;
+  uint8_t *pkt = (uint8_t *)malloc(total);
+  if (!pkt) return;
+  size_t n = 0;
+  pkt[n++] = (uint8_t)((3 << 4) | (qos << 1));
+  memcpy(pkt + n, remHdr, remLen);
+  n += remLen;
+  pkt[n++] = (uint8_t)(tlen >> 8);
+  pkt[n++] = (uint8_t)(tlen & 0xFF);
+  for (uint16_t i = 0; i < tlen; i++) pkt[n++] = (uint8_t)topic[i];
+  if (qos > 0) {
+    pkt[n++] = 0;
+    pkt[n++] = 0;
   }
+  if (len > 0) {
+    memcpy(pkt + n, payload, len);
+    n += len;
+  }
+
+  // Send header + payload in one contiguous buffer. For typical 7-8 KB
+  // printer reports this is a single TLS record per client instead of
+  // several tiny writes, which keeps the main loop responsive with up to
+  // 8 concurrent TLS clients.
+  constexpr size_t CHUNK = 8192;
+  size_t off = 0;
+  while (off < total) {
+    size_t chunk = (total - off > CHUNK) ? CHUNK : (total - off);
+    size_t w = c.write(pkt + off, chunk);
+    if (w == 0) break;
+    off += w;
+  }
+  free(pkt);
 }
 
 // ------------------------------------------------------------------

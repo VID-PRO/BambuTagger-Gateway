@@ -1,8 +1,36 @@
 #include "tls_client.h"
 #include <string.h>
+#include <stdint.h>
+#include <esp_heap_caps.h>
 #include <mbedtls/error.h>
+#include <mbedtls/platform.h>
 
 #define TAG "TLS"
+
+// Allocations of this size or larger (TLS in/out record buffers are ~16 KB
+// each) are served from PSRAM when available, keeping internal RAM free for
+// lwIP, WiFi and more concurrent TLS sessions.
+static const size_t MBEDTLS_PSRAM_THRESHOLD = 8192;
+
+static void *gwMbedtlsCalloc(size_t n, size_t size) {
+  if (size != 0 && n > SIZE_MAX / size) return nullptr;
+  size_t total = n * size;
+  if (total >= MBEDTLS_PSRAM_THRESHOLD) {
+    void *p = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (p) return p;
+  }
+  return heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+
+static void gwMbedtlsFree(void *ptr) {
+  if (ptr) heap_caps_free(ptr);
+}
+
+void tlsEnablePsramAllocator() {
+  int r = mbedtls_platform_set_calloc_free(gwMbedtlsCalloc, gwMbedtlsFree);
+  Serial.printf("TLS: mbedTLS PSRAM allocator %s (threshold %u bytes)\n",
+                r == 0 ? "enabled" : "FAILED", (unsigned)MBEDTLS_PSRAM_THRESHOLD);
+}
 
 // One shared server credential/config/DRBG set for all downstream TLS
 // clients. Parsing the certificate chain and private key once saves ~10 KB
