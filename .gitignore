@@ -15,5 +15,3 @@ web/dist/
 sdkconfig.esp32-s3
 dependencies.lock
 managed_components/
-CMakeLists.txt
-src/CMakeLists.txt
