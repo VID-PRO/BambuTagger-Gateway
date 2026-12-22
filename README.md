@@ -147,8 +147,6 @@ Bambu Lab printers accept **3 simultaneous connections**. Once that limit is hit
 
 ## Hardware
 
-![BambuTagger-Gateway hardware](Pics/status.png)
-
 ### Bill of Materials
 
 | Component | Notes | Buy |
