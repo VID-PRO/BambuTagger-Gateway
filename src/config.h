@@ -30,6 +30,8 @@ struct GatewayConfig {
   char printerModel[24];
   char hostname[32];
   uint8_t ledBrightness;   // 0..100 %, default when unset/invalid
+  char discoveryName[32];  // SSDP/mDNS printer name, default "BambuTagger"
+  uint32_t discoveryNameTag; // migration marker for the appended field
 };
 #pragma pack(pop)
 
@@ -43,6 +45,9 @@ struct GatewayConfig {
 
 // Default network name (mDNS / DHCP / OTA); configurable from the web UI
 #define GATEWAY_HOSTNAME_DFLT "bambutagger-gateway"
+// Default printer name announced via SSDP/mDNS discovery; configurable in web UI
+#define GATEWAY_DISCOVERY_NAME_DFLT "BambuTagger"
+#define GATEWAY_DISCOVERY_NAME_TAG  0x42544731u  // "BTG1" migration marker
 
 // Gateway WiFi AP (clients connect here)
 #define GATEWAY_AP_SSID       "BambuTagger-Gateway"

@@ -16,7 +16,7 @@ import type {
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
 const DEFAULT_CONFIG: ConfigResponse = {
-  printer: { host: '192.168.1.50', serial: '01P00A123456789', model: 'P1S', accessCodeSet: true },
+  printer: { host: '192.168.1.50', serial: '01P00A123456789', model: 'P1S', discoveryName: 'BambuTagger', accessCodeSet: true },
   wifi: { ssid: 'Demo-WLAN', passSet: true, hostname: 'bambutagger-gateway' },
   led: { brightness: 20 },
 };
@@ -101,7 +101,7 @@ export class MockBackend implements Backend {
         printerLink: this.sim.link,
         printerConfigured: this.config.printer.host.length > 0,
         gatewaySerial: '22E8BJ5B0A1B2C3',
-        displayName: '3DP-22E-2C3',
+        displayName: this.config.printer.discoveryName || 'BambuTagger',
         printerModel: this.config.printer.model,
         fakePrinter: this.sim.link !== 'connected',
         mqttClients: this.sim.mqttClients,
@@ -131,6 +131,7 @@ export class MockBackend implements Backend {
       host: update.host,
       serial: update.serial,
       model: update.model,
+      discoveryName: update.discoveryName?.trim() || 'BambuTagger',
       accessCodeSet: this.config.printer.accessCodeSet || Boolean(update.accessCode),
     };
     this.log('I', `Druckerkonfiguration gespeichert (Host ${update.host}, Modell ${update.model})`);

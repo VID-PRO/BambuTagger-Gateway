@@ -66,10 +66,8 @@ static IPAddress ssdpLocalIp() {
 }
 
 static void updateDisplayName(const GatewayConfig *cfg) {
-  size_t gwl = strlen(cfg->gatewaySerial);
-  snprintf(_displayName, sizeof(_displayName), "3DP-%.3s-%.3s",
-    cfg->gatewaySerial,
-    gwl >= 3 ? cfg->gatewaySerial + gwl - 3 : cfg->gatewaySerial);
+  const char *name = (cfg && cfg->discoveryName[0]) ? cfg->discoveryName : GATEWAY_DISCOVERY_NAME_DFLT;
+  snprintf(_displayName, sizeof(_displayName), "%s", name);
 }
 
 static void buildSsdpmessage(const GatewayConfig *cfg, char *buf, size_t len, bool isResponse) {

@@ -120,6 +120,17 @@ static bool validSerial(const String &raw) {
   return true;
 }
 
+static bool validDiscoveryName(const char *s) {
+  if (!s) return false;
+  size_t n = strlen(s);
+  if (n == 0 || n > 31) return false;
+  for (size_t i = 0; i < n; i++) {
+    unsigned char c = (unsigned char)s[i];
+    if (c < 0x20 || c > 0x7e) return false;
+  }
+  return true;
+}
+
 static bool isKnownModel(const String &model) {
   static const char *models[] = {"P1S", "P1P", "P2S", "X1C", "X1E", "A1", "A1 Mini", "A2L"};
   for (const char *m : models) {
@@ -159,6 +170,8 @@ static void configLoad() {
     _cfg.stationPass[0] = '\0';
     _cfg.hostname[0] = '\0';
     _cfg.ledBrightness = GATEWAY_LED_BRIGHTNESS_PCT;
+    copyStr(_cfg.discoveryName, sizeof(_cfg.discoveryName), GATEWAY_DISCOVERY_NAME_DFLT);
+    _cfg.discoveryNameTag = GATEWAY_DISCOVERY_NAME_TAG;
     dirty = true;
   }
   EEPROM.end();
@@ -172,6 +185,15 @@ static void configLoad() {
   _cfg.stationSsid[sizeof(_cfg.stationSsid) - 1] = '\0';
   _cfg.stationPass[sizeof(_cfg.stationPass) - 1] = '\0';
   _cfg.hostname[sizeof(_cfg.hostname) - 1] = '\0';
+  _cfg.discoveryName[sizeof(_cfg.discoveryName) - 1] = '\0';
+  if (_cfg.discoveryNameTag != GATEWAY_DISCOVERY_NAME_TAG) {
+    _cfg.discoveryNameTag = GATEWAY_DISCOVERY_NAME_TAG;
+    copyStr(_cfg.discoveryName, sizeof(_cfg.discoveryName), GATEWAY_DISCOVERY_NAME_DFLT);
+    dirty = true;
+  } else if (!validDiscoveryName(_cfg.discoveryName)) {
+    copyStr(_cfg.discoveryName, sizeof(_cfg.discoveryName), GATEWAY_DISCOVERY_NAME_DFLT);
+    dirty = true;
+  }
 
   if (_cfg.gatewaySerial[0] == '\0') {
 #if defined(ESP32)
@@ -274,6 +296,7 @@ static void fillConfigJson(const GatewayConfig &cfg, JsonDocument &doc) {
   p["host"] = cfg.printerHost;
   p["serial"] = cfg.printerSerial;
   p["model"] = cfg.printerModel;
+  p["discoveryName"] = cfg.discoveryName;
   p["accessCodeSet"] = cfg.printerCode[0] != '\0';
 
   JsonObject w = root["wifi"].to<JsonObject>();
@@ -392,20 +415,30 @@ static void handlePutPrinter() {
   String serial = trimCopy(String(body["serial"] | ""));
   String model = trimCopy(String(body["model"] | ""));
   String code = trimCopy(String(body["accessCode"] | ""));
+  bool hasDiscoveryName = body["discoveryName"].is<const char *>();
+  String discoveryName = hasDiscoveryName ? trimCopy(String(body["discoveryName"] | "")) : "";
 
   if (!validPrinterHost(host)) return sendError(400, "Ungültige Drucker-Adresse. Bitte IPv4 oder Hostname angeben.");
   if (!validSerial(serial)) return sendError(400, "Ungültige Seriennummer (3–31 Zeichen, nur Buchstaben und Ziffern).");
   if (!isKnownModel(model)) return sendError(400, "Unbekanntes Druckermodell.");
   if (code.length() > 31) return sendError(400, "Der Zugangscode ist zu lang.");
+  if (hasDiscoveryName && discoveryName.length() == 0) discoveryName = GATEWAY_DISCOVERY_NAME_DFLT;
+  if (hasDiscoveryName && !validDiscoveryName(discoveryName.c_str()))
+    return sendError(400, "Ungültiger Druckername für Discovery (1–31 druckbare Zeichen).");
 
   bool changed = false;
   if (strcmp(_cfg.printerHost, host.c_str()) != 0) { copyStr(_cfg.printerHost, sizeof(_cfg.printerHost), host.c_str()); changed = true; }
   if (strcmp(_cfg.printerSerial, serial.c_str()) != 0) { copyStr(_cfg.printerSerial, sizeof(_cfg.printerSerial), serial.c_str()); changed = true; }
   if (strcmp(_cfg.printerModel, model.c_str()) != 0) { copyStr(_cfg.printerModel, sizeof(_cfg.printerModel), model.c_str()); changed = true; }
   if (code.length() > 0 && strcmp(_cfg.printerCode, code.c_str()) != 0) { copyStr(_cfg.printerCode, sizeof(_cfg.printerCode), code.c_str()); changed = true; }
+  if (hasDiscoveryName && strcmp(_cfg.discoveryName, discoveryName.c_str()) != 0) {
+    copyStr(_cfg.discoveryName, sizeof(_cfg.discoveryName), discoveryName.c_str());
+    changed = true;
+  }
 
   configSave();
-  logAdd('I', "Druckerkonfiguration gespeichert (Host %s, Modell %s)", _cfg.printerHost, _cfg.printerModel);
+  logAdd('I', "Druckerkonfiguration gespeichert (Host %s, Modell %s, Discovery-Name %s)",
+         _cfg.printerHost, _cfg.printerModel, _cfg.discoveryName);
   if (changed) scheduleReboot(900);
 
   JsonDocument resp, cfgDoc;

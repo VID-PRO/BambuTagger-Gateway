@@ -104,7 +104,7 @@ The gateway multiplexes all clients over **one** upstream MQTT/TLS connection to
 | --- | --- |
 | **MQTT multiplexer** | One upstream MQTT/TLS connection to the printer; local clients can share it via **1883** (plain) and **8883** (TLS terminated by the gateway). Up to 10 local client slots. Large mbedTLS record buffers (~16 KB per direction per session) are allocated in PSRAM via a runtime allocator hook, so all slots can be used for TLS clients. lwIP is rebuilt from ESP-IDF source with 40 sockets (`CONFIG_LWIP_MAX_SOCKETS=40`), so the former 16-socket cap no longer limits the gateway. A safety guard still requires `TLS_MIN_FREE_HEAP` (80 KB) free internal heap before admitting a new TLS client |
 | **TLS termination** | Port 8883 terminates TLS on the gateway with a generated Bambu-style self-signed certificate chain (serial as CN, IP SAN, Bambu OIDs). CA certificate at `/ca.pem`. Port 1883 is plain TCP for trusted LAN tools |
-| **Printer discovery** | SSDP (UDP 2021 multicast NOTIFY every 4 s + M-SEARCH replies) and mDNS (`_bambu._tcp`) advertise the gateway as a Bambu printer. Model IDs match Bambu Studio: P2S `N7`, P1S `C12`, P1P `C11`, X1C `BL-P001`, X1E `C13`, A1 `N2S`, A1 Mini `N1`, A2L `N9`; display name `3DP-xxx-yyy` |
+| **Printer discovery** | SSDP (UDP 2021 multicast NOTIFY every 4 s + M-SEARCH replies) and mDNS (`_bambu._tcp`) advertise the gateway as a Bambu printer. Model IDs match Bambu Studio: P2S `N7`, P1S `C12`, P1P `C11`, X1C `BL-P001`, X1E `C13`, A1 `N2S`, A1 Mini `N1`, A2L `N9`; the announced printer name is configurable in the web UI (default `BambuTagger`) |
 | **Camera broadcast** | Single upstream connection to printer camera stream; broadcasts to all connected local clients (proxy connects lazily when a local client is present) |
 | **FTPS proxy** | TLS-aware proxy on port 990: terminates client TLS, relays FTP control commands to the printer, rewrites PASV/EPSV replies back to the gateway and proxies the passive data channel (resuming the printer control TLS session). Lets BambuTagger-Knomi load job preview thumbnails through the gateway without a direct printer connection |
 | **WiFi AP mode** | Creates `BambuTagger-Gateway` access point (WPA2, default password `987654321`); restarts automatically if the station link is lost |
@@ -267,7 +267,7 @@ Changing the EEPROM layout (magic number) clears saved settings; re-enter them v
 | Page | Hash route | Description |
 | --- | --- | --- |
 | Übersicht | `#/` | Live status, connected MQTT/camera/FTPS clients, service ports and connection data with copy buttons |
-| Drucker | `#/printer` | Printer host (IP/hostname validation), access code, serial number, model dropdown (P1S, P1P, P2S, X1C, X1E, A1, A1 Mini, A2L) |
+| Drucker | `#/printer` | Printer host (IP/hostname validation), access code, serial number, model dropdown (P1S, P1P, P2S, X1C, X1E, A1, A1 Mini, A2L), configurable discovery name (default `BambuTagger`) |
 | Netzwerk | `#/network` | WLAN scan, station SSID/password (empty = hotspot only), network hostname (default `bambutagger-gateway`) |
 | Anleitung | `#/guide` | Step-by-step Bambu Studio / OrcaSlicer setup, connection parameters, troubleshooting, LED color/pattern reference and brightness slider |
 | Firmware | `#/firmware` | GitHub release check + one-click update, manual OTA `.bin` upload, system log, reboot, factory reset |
@@ -283,7 +283,7 @@ gateway on the network, and `?demo=1` forces the browser demo mode.
 | `GET /api/status` | Live status (network, printer link, client counters, OTA state) |
 | `GET /api/config` | Printer, network and LED config (`led.brightness` in %, secrets only as `?Set` flags) |
 | `PUT /api/config/led` | Set LED brightness `{ "brightness": 0..100 }`; takes effect immediately, no reboot |
-| `PUT /api/config/printer` | Save printer host/access code/serial/model (reboots gateway) |
+| `PUT /api/config/printer` | Save printer host/access code/serial/model/discovery name (reboots gateway when changed) |
 | `PUT /api/config/wifi` | Save station SSID/password and/or hostname (reboots gateway) |
 | `POST /api/wifi/scan` | Scan nearby WLANs |
 | `GET /api/release` | Check latest GitHub release |
@@ -303,6 +303,7 @@ Old HTML routes (`/setup`, `/config/settings`, `/config/wifi`, `/config/ota`) re
 | `PRINTER_SERIAL_DFLT` | `22E8BJ5B0000000` | Real printer serial (upstream MQTT) |
 | `PRINTER_MODEL_DFLT` | `P1S` | Printer model (used for discovery and Bambu Studio handshake); options: P1S, P1P, P2S, X1C, X1E, A1, A1 Mini, A2L |
 | `GATEWAY_HOSTNAME_DFLT` | `bambutagger-gateway` | Default network name (mDNS / DHCP / OTA), editable in the web UI |
+| `GATEWAY_DISCOVERY_NAME_DFLT` | `BambuTagger` | Default printer name for SSDP/mDNS discovery, editable in the web UI (`PUT /api/config/printer` field `discoveryName`) |
 | `GATEWAY_AP_SSID` | `BambuTagger-Gateway` | Gateway WiFi name |
 | `GATEWAY_AP_PASS` | `987654321` | Gateway hotspot password (WPA2) |
 | `GATEWAY_LED_PIN` | `48` | Onboard WS2812 data pin |

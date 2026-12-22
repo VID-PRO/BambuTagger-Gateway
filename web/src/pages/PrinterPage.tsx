@@ -25,6 +25,7 @@ export function PrinterPage() {
   const [host, setHost] = useState('');
   const [serial, setSerial] = useState('');
   const [model, setModel] = useState('P1S');
+  const [discoveryName, setDiscoveryName] = useState('BambuTagger');
   const [code, setCode] = useState('');
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -34,7 +35,8 @@ export function PrinterPage() {
     setHost(cfg.host);
     setSerial(cfg.serial);
     setModel(cfg.model);
-  }, [cfg?.host, cfg?.serial, cfg?.model]);
+    setDiscoveryName(cfg.discoveryName || 'BambuTagger');
+  }, [cfg?.host, cfg?.serial, cfg?.model, cfg?.discoveryName]);
 
   if (!s || !cfg) return <PageLoading />;
   const g = s.gateway;
@@ -60,6 +62,7 @@ export function PrinterPage() {
         host: host.trim(),
         serial: serial.trim(),
         model,
+        discoveryName: discoveryName.trim() || 'BambuTagger',
       };
       if (code.trim()) payload.accessCode = code.trim();
       await k.updatePrinter(payload);
@@ -75,6 +78,7 @@ export function PrinterPage() {
     setHost(cfg.host);
     setSerial(cfg.serial);
     setModel(cfg.model);
+    setDiscoveryName(cfg.discoveryName || 'BambuTagger');
     setCode('');
     setTouched(false);
   };
@@ -111,6 +115,7 @@ export function PrinterPage() {
               <MetaRow label="Drucker-Adresse" value={cfg.host} mono />
               <MetaRow label="Seriennummer" value={cfg.serial} mono />
               <MetaRow label="Modell" value={cfg.model} />
+              <MetaRow label="Druckername (Discovery)" value={cfg.discoveryName || 'BambuTagger'} />
               <MetaRow label="Zugangscode" value={cfg.accessCodeSet ? 'Gespeichert' : 'Nicht gesetzt'} />
               <MetaRow label="Upstream-Link" value={g.printerLink === 'connected' ? 'Verbunden' : g.printerLink === 'connecting' ? 'Verbinde …' : 'Getrennt'} />
               <MetaRow label="Fake-Printer-Modus" value={g.fakePrinter ? 'Aktiv' : 'Inaktiv'} />
@@ -178,6 +183,15 @@ export function PrinterPage() {
             </select>
             <span className="field-hint">Wird bei der Printer-Identität gegenüber Bambu Studio verwendet.</span>
           </label>
+          <TextField
+            label="Druckername für Discovery"
+            placeholder="BambuTagger"
+            value={discoveryName}
+            onChange={(e) => setDiscoveryName(e.target.value)}
+            hint="Name für SSDP/mDNS-Discovery (Standard: BambuTagger). Max. 31 druckbare Zeichen."
+            autoComplete="off"
+            spellCheck={false}
+          />
         </div>
         <div className="hero-actions">
           <Button icon={<Save size={16} />} onClick={() => void save()} loading={saving} disabled={!canSave}>

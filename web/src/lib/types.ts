@@ -61,6 +61,7 @@ export interface PrinterConfig {
   host: string;
   serial: string;
   model: string;
+  discoveryName: string;
   accessCodeSet: boolean;
 }
 
@@ -88,6 +89,7 @@ export interface PrinterUpdate {
   host: string;
   serial: string;
   model: string;
+  discoveryName?: string;
   accessCode?: string;
 }
 
