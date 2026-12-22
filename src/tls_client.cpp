@@ -70,7 +70,8 @@ static bool tlsServerInitShared(const uint8_t *certDer, size_t certLen,
     if (r != 0) { Serial.printf("TLS: cert parse failed at offset %u: -0x%x\n", (unsigned)off, -r); return false; }
     off += derLen;
   }
-  r = mbedtls_pk_parse_key(&s_srv.pkey, keyDer, keyLen, NULL, 0);
+  r = mbedtls_pk_parse_key(&s_srv.pkey, keyDer, keyLen, NULL, 0,
+                           mbedtls_ctr_drbg_random, &s_srv.drbg);
   if (r != 0) { Serial.printf("TLS: key parse failed: -0x%x\n", -r); return false; }
 
   r = mbedtls_ssl_config_defaults(&s_srv.conf, MBEDTLS_SSL_IS_SERVER,

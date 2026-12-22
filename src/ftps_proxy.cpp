@@ -58,15 +58,15 @@ public:
     mbedtls_ssl_conf_authmode(&_conf, MBEDTLS_SSL_VERIFY_NONE);
     mbedtls_ssl_conf_rng(&_conf, mbedtls_ctr_drbg_random, &_drbg);
 
-    // Explicit curves (same workaround as Knomi's TLS client for mbedTLS 2.x)
-    static const mbedtls_ecp_group_id curves[] = {
-      MBEDTLS_ECP_DP_SECP256R1,
-      MBEDTLS_ECP_DP_SECP384R1,
-      MBEDTLS_ECP_DP_SECP521R1,
-      MBEDTLS_ECP_DP_CURVE25519,
-      MBEDTLS_ECP_DP_NONE
+    // Explicit groups (mbedTLS 3.x API; old conf_curves is removed/deprecated)
+    static const uint16_t groups[] = {
+      MBEDTLS_SSL_IANA_TLS_GROUP_SECP256R1,
+      MBEDTLS_SSL_IANA_TLS_GROUP_SECP384R1,
+      MBEDTLS_SSL_IANA_TLS_GROUP_SECP521R1,
+      MBEDTLS_SSL_IANA_TLS_GROUP_X25519,
+      0
     };
-    mbedtls_ssl_conf_curves(&_conf, curves);
+    mbedtls_ssl_conf_groups(&_conf, groups);
 
     static const int ciphers[] = {
       MBEDTLS_TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,

@@ -153,7 +153,7 @@ static void configLoad() {
     uint32_t chipId = ESP.getChipId();
 #endif
     char gwSerial[32];
-    snprintf(gwSerial, sizeof(gwSerial), "22E8BJ5B%07X", chipId & 0xFFFFFF);
+    snprintf(gwSerial, sizeof(gwSerial), "22E8BJ5B%07X", (unsigned)(chipId & 0xFFFFFF));
     copyStr(_cfg.gatewaySerial, sizeof(_cfg.gatewaySerial), gwSerial);
     _cfg.stationSsid[0] = '\0';
     _cfg.stationPass[0] = '\0';
@@ -181,7 +181,7 @@ static void configLoad() {
     uint32_t chipId = ESP.getChipId();
 #endif
     char gwSerial[32];
-    snprintf(gwSerial, sizeof(gwSerial), "22E8BJ5B%07X", chipId & 0xFFFFFF);
+    snprintf(gwSerial, sizeof(gwSerial), "22E8BJ5B%07X", (unsigned)(chipId & 0xFFFFFF));
     copyStr(_cfg.gatewaySerial, sizeof(_cfg.gatewaySerial), gwSerial);
     dirty = true;
   }

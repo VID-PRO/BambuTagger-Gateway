@@ -437,13 +437,13 @@ void setup() {
 
   Serial.printf("Gateway AP: %s\n", GATEWAY_AP_SSID);
   Serial.printf("AP IP: %s\n", WiFi.softAPIP().toString().c_str());
-  Serial.printf("Free heap: %u\n", ESP.getFreeHeap());
+  Serial.printf("Free heap: %u\n", (unsigned)ESP.getFreeHeap());
   Serial.println("Ready.");
 }
 
 static void startStationServices(GatewayConfig *cfg) {
   Serial.printf("Station connected – IP: %s  heap: %u\n",
-    WiFi.localIP().toString().c_str(), ESP.getFreeHeap());
+    WiFi.localIP().toString().c_str(), (unsigned)ESP.getFreeHeap());
   Serial.printf("Web UI at http://%s\n", WiFi.localIP().toString().c_str());
   logAdd('I', "WLAN verbunden: %s (%s)", cfg->stationSsid, WiFi.localIP().toString().c_str());
 
@@ -469,7 +469,7 @@ static void startStationServices(GatewayConfig *cfg) {
   stopSSDP();
   delay(20);
   startSSDP(cfg);
-  Serial.printf("After SSDP — heap: %u\n", ESP.getFreeHeap());
+  Serial.printf("After SSDP — heap: %u\n", (unsigned)ESP.getFreeHeap());
 
   // Network name (mDNS / DHCP / OTA) comes from the configurable hostname.
   startMdnsServices(cfg);
@@ -478,7 +478,7 @@ static void startStationServices(GatewayConfig *cfg) {
   // the FTPS data channel within lwIP's fixed 16-socket budget. OTA firmware
   // updates remain available through the Web UI (manual upload / GitHub).
   (void)ArduinoOTA;
-  Serial.printf("After mDNS — heap: %u\n", ESP.getFreeHeap());
+  Serial.printf("After mDNS — heap: %u\n", (unsigned)ESP.getFreeHeap());
 }
 
 
@@ -506,7 +506,7 @@ void loop() {
     if (mo != 1 || ws != 3) {
       Serial.printf("mode=%d AP=%s sta=%d staCon=%d wl=%d heap=%u\n",
         mo, (mo == 2 || mo == 3) ? WiFi.softAPIP().toString().c_str() : "-",
-        sc, WiFi.isConnected(), ws, ESP.getFreeHeap());
+        sc, WiFi.isConnected(), ws, (unsigned)ESP.getFreeHeap());
     }
   }
 
