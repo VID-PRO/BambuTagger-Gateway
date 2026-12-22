@@ -51,6 +51,7 @@ public:
   size_t getKeyLen() const { return _keyLen; }
   const uint8_t *getCaDer() const { return _caDer; }
   size_t getCaLen() const { return _caLen; }
+  bool lastConnectFailed() const { return _lastConnectFailed; }
 
 private:
   WiFiClientSecure *_upTcp = nullptr;
@@ -62,7 +63,9 @@ private:
   WiFiServer _tlsServer;
   MqttClientCtx _clients[MAX_MQTT_CLIENTS];
   unsigned long _lastReconnect;
+  unsigned long _reconnectDelay = 5000;
   unsigned long _forwarded = 0;
+  bool _lastConnectFailed = false;
   GatewayConfig *_cfg;
 
 #ifdef ESP32

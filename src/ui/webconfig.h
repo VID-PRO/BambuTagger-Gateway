@@ -40,6 +40,11 @@ struct GwOtaState {
 };
 static GwOtaState _otaUp;
 
+inline bool webconfigOtaActive() { return _otaUp.active; }
+inline uint8_t ledBrightnessFromConfig(const GatewayConfig &cfg) {
+  return cfg.ledBrightness <= 100 ? cfg.ledBrightness : GATEWAY_LED_BRIGHTNESS_PCT;
+}
+
 // ── helpers ─────────────────────────────────────────────────────────────────
 
 static void copyStr(char *dst, size_t dstLen, const char *src) {
@@ -152,6 +157,7 @@ static void configLoad() {
     _cfg.stationSsid[0] = '\0';
     _cfg.stationPass[0] = '\0';
     _cfg.hostname[0] = '\0';
+    _cfg.ledBrightness = GATEWAY_LED_BRIGHTNESS_PCT;
     dirty = true;
   }
   EEPROM.end();
@@ -189,6 +195,10 @@ static void configLoad() {
     for (char *p = _cfg.hostname; *p; p++) {
       if (*p >= 'A' && *p <= 'Z') *p = (char)(*p - 'A' + 'a');
     }
+  }
+  if (_cfg.ledBrightness > 100) {
+    _cfg.ledBrightness = GATEWAY_LED_BRIGHTNESS_PCT;
+    dirty = true;
   }
   if (dirty) configSave();
 }
@@ -269,6 +279,9 @@ static void fillConfigJson(const GatewayConfig &cfg, JsonDocument &doc) {
   w["ssid"] = cfg.stationSsid;
   w["passSet"] = cfg.stationPass[0] != '\0';
   w["hostname"] = cfg.hostname;
+
+  JsonObject l = root["led"].to<JsonObject>();
+  l["brightness"] = ledBrightnessFromConfig(cfg);
 }
 
 static const char *wifiModeName(wifi_mode_t mode) {
@@ -465,6 +478,28 @@ static void handlePutWifi() {
   fillConfigJson(_cfg, cfgDoc);
   resp["config"] = cfgDoc;
   resp["rebootRequired"] = true;
+  sendJson(200, resp);
+}
+
+static void handlePutLed() {
+  JsonDocument body;
+  String err;
+  if (!readJsonBody(body, err)) return sendError(400, err.c_str());
+  if (!body["brightness"].is<int>()) return sendError(400, "Ungültige Helligkeit");
+  int brightness = body["brightness"].as<int>();
+  if (brightness < 0 || brightness > 100) {
+    return sendError(400, "Helligkeit muss zwischen 0 und 100 % liegen.");
+  }
+  bool changed = (_cfg.ledBrightness != (uint8_t)brightness);
+  _cfg.ledBrightness = (uint8_t)brightness;
+  if (changed) {
+    configSave();
+    logAdd('I', "LED-Helligkeit gespeichert: %d%%", brightness);
+  }
+  JsonDocument resp, cfgDoc;
+  fillConfigJson(_cfg, cfgDoc);
+  resp["config"] = cfgDoc;
+  resp["rebootRequired"] = false;
   sendJson(200, resp);
 }
 
@@ -843,6 +878,7 @@ inline void webconfigBegin() {
 
   _server.on("/api/config/printer", HTTP_PUT, handlePutPrinter);
   _server.on("/api/config/wifi", HTTP_PUT, handlePutWifi);
+  _server.on("/api/config/led", HTTP_PUT, handlePutLed);
   _server.on("/api/wifi/scan", HTTP_POST, handleWifiScan);
   _server.on("/api/update/github", HTTP_POST, handleUpdateFromGithub);
   _server.on("/api/ota", HTTP_POST, handleOtaPost, handleOtaUpload);

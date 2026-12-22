@@ -8,6 +8,7 @@ import type {
   StatusResponse,
   WifiNetwork,
   WifiUpdate,
+  LedUpdate,
 } from './types';
 
 export interface Backend {
@@ -18,6 +19,7 @@ export interface Backend {
   getLogs(): Promise<LogLine[]>;
   updatePrinter(update: PrinterUpdate): Promise<{ config: ConfigResponse; rebootRequired: boolean }>;
   updateWifi(update: WifiUpdate): Promise<{ config: ConfigResponse; rebootRequired: boolean }>;
+  updateLed(update: LedUpdate): Promise<{ config: ConfigResponse; rebootRequired: boolean }>;
   scanWifi(): Promise<WifiNetwork[]>;
   checkRelease(): Promise<ReleaseInfo>;
   updateFromGithub(): Promise<GithubUpdateResponse>;
@@ -97,6 +99,12 @@ export class HttpBackend implements Backend {
   }
   updateWifi(update: WifiUpdate) {
     return httpJson<{ config: ConfigResponse; rebootRequired: boolean }>(this.baseUrl, '/api/config/wifi', {
+      method: 'PUT',
+      body: JSON.stringify(update),
+    });
+  }
+  updateLed(update: LedUpdate) {
+    return httpJson<{ config: ConfigResponse; rebootRequired: boolean }>(this.baseUrl, '/api/config/led', {
       method: 'PUT',
       body: JSON.stringify(update),
     });

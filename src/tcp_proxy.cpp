@@ -26,23 +26,33 @@ void TcpProxy::loop() {
   // Don't attempt upstream connection without a configured remote host
   if (strlen(_remoteHost) == 0) return;
 
+  // Accept local clients first so the upstream connection is only opened
+  // while somebody actually uses the camera/FTPS stream. This avoids holding
+  // unused printer connection slots and hides printer reconnect attempts.
+  while (acceptClient() >= 0) {}
+
+  if (activeClients() == 0) {
+    if (_upstream.connected()) _upstream.stop();
+    _disconnected = true;
+    return;
+  }
+
   if (!_upstream.connected()) {
-    unsigned long now = millis();
     if (!_disconnected) {
+      // Upstream was lost: close existing clients so they reconnect cleanly.
       disconnectAll();
       _disconnected = true;
+      if (activeClients() == 0) return;
     }
+    unsigned long now = millis();
     if (now - _lastReconnect > 5000) {
       _lastReconnect = now;
       if (connectUpstream()) {
         _disconnected = false;
       }
     }
-    return;
+    if (!_upstream.connected()) return;
   }
-
-  // accept new clients
-  while (acceptClient() >= 0) {}
 
   // forward upstream -> all downstream (broadcast)
   forwardUpToDown();
@@ -73,13 +83,16 @@ void TcpProxy::setRemote(const char *host, uint16_t port) {
   if (_upstream.connected()) {
     _upstream.stop();
   }
+  disconnectAll();
+  _disconnected = true;
   _lastReconnect = 0;
 }
 
 bool TcpProxy::connectUpstream() {
   if (_upstream.connected()) return true;
   _upstream.stop();
-  _upstream.setTimeout(1000);
+  // WiFiClient::setTimeout() takes SECONDS (not milliseconds).
+  _upstream.setTimeout(2);
 
   const char *host = _remoteHost;
   char resolved[64];

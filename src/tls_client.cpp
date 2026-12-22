@@ -1,79 +1,74 @@
 #include "tls_client.h"
 #include <string.h>
 #include <mbedtls/error.h>
-#include <mbedtls/cipher.h>
-#include "mbedtls_compat.h"
-#include <aes/esp_aes.h>
-#include <aes/esp_aes_gcm.h>
 
 #define TAG "TLS"
+
+// One shared server credential/config/DRBG set for all downstream TLS
+// clients. Parsing the certificate chain and private key once saves ~10 KB
+// of heap per connection.
+struct TlsServerShared {
+  bool ready = false;
+  mbedtls_ssl_config conf;
+  mbedtls_x509_crt cert;
+  mbedtls_pk_context pkey;
+  mbedtls_entropy_context entropy;
+  mbedtls_ctr_drbg_context drbg;
+};
+static TlsServerShared s_srv;
+
+static size_t tlsDerSeqLength(const uint8_t *buf, size_t maxlen);
+
+static bool tlsServerInitShared(const uint8_t *certDer, size_t certLen,
+                                const uint8_t *keyDer, size_t keyLen) {
+  if (s_srv.ready) return true;
+  mbedtls_ssl_config_init(&s_srv.conf);
+  mbedtls_x509_crt_init(&s_srv.cert);
+  mbedtls_pk_init(&s_srv.pkey);
+  mbedtls_entropy_init(&s_srv.entropy);
+  mbedtls_ctr_drbg_init(&s_srv.drbg);
+
+  int r = mbedtls_ctr_drbg_seed(&s_srv.drbg, mbedtls_entropy_func, &s_srv.entropy,
+                                (const uint8_t *)TAG, strlen(TAG));
+  if (r != 0) { Serial.printf("TLS: drbg seed failed: -0x%x\n", -r); return false; }
+
+  size_t off = 0;
+  while (off < certLen) {
+    size_t derLen = tlsDerSeqLength(certDer + off, certLen - off);
+    if (derLen == 0) { Serial.printf("TLS: bad DER at offset %u\n", (unsigned)off); return false; }
+    r = mbedtls_x509_crt_parse(&s_srv.cert, certDer + off, derLen);
+    if (r != 0) { Serial.printf("TLS: cert parse failed at offset %u: -0x%x\n", (unsigned)off, -r); return false; }
+    off += derLen;
+  }
+  r = mbedtls_pk_parse_key(&s_srv.pkey, keyDer, keyLen, NULL, 0);
+  if (r != 0) { Serial.printf("TLS: key parse failed: -0x%x\n", -r); return false; }
+
+  r = mbedtls_ssl_config_defaults(&s_srv.conf, MBEDTLS_SSL_IS_SERVER,
+                                  MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
+  if (r != 0) { Serial.printf("TLS: config defaults failed: -0x%x\n", -r); return false; }
+  mbedtls_ssl_conf_max_version(&s_srv.conf, MBEDTLS_SSL_MAJOR_VERSION_3, MBEDTLS_SSL_MINOR_VERSION_3);
+  mbedtls_ssl_conf_min_version(&s_srv.conf, MBEDTLS_SSL_MAJOR_VERSION_3, MBEDTLS_SSL_MINOR_VERSION_3);
+  mbedtls_ssl_conf_authmode(&s_srv.conf, MBEDTLS_SSL_VERIFY_NONE);
+  mbedtls_ssl_conf_renegotiation(&s_srv.conf, MBEDTLS_SSL_RENEGOTIATION_ENABLED);
+  mbedtls_ssl_conf_rng(&s_srv.conf, mbedtls_ctr_drbg_random, &s_srv.drbg);
+  mbedtls_ssl_conf_own_cert(&s_srv.conf, &s_srv.cert, &s_srv.pkey);
+  s_srv.ready = true;
+  return true;
+}
 
 TlsWiFiClient::TlsWiFiClient() {
   _feedLen = 0;
   _rlen = 0;
   _rpos = 0;
+  _sslReady = false;
   mbedtls_ssl_init(&_ssl);
-  mbedtls_ssl_config_init(&_conf);
-  mbedtls_x509_crt_init(&_cert);
-  mbedtls_pk_init(&_pkey);
-  mbedtls_entropy_init(&_entropy);
-  mbedtls_ctr_drbg_init(&_drbg);
 }
 
 TlsWiFiClient::~TlsWiFiClient() {
   stop();
 }
 
-bool TlsWiFiClient::begin(WiFiClient *tcp, const char *certPem, const char *keyPem) {
-  _tcp = tcp;
-  _hsDone = false;
-  _hsRetries = 0;
-  _ok = false;
-
-  int r;
-
-  r = mbedtls_ctr_drbg_seed(&_drbg, mbedtls_entropy_func, &_entropy, (const uint8_t *)TAG, strlen(TAG));
-  if (r != 0) { Serial.printf("TLS: drbg seed failed: -0x%x\n", -r); return false; }
-
-  r = mbedtls_x509_crt_parse(&_cert, (const uint8_t *)certPem, strlen(certPem) + 1);
-  if (r != 0) { Serial.printf("TLS: cert parse failed: -0x%x\n", -r); return false; }
-
-  r = mbedtls_pk_parse_key(&_pkey, (const uint8_t *)keyPem, strlen(keyPem) + 1, NULL, 0);
-  if (r != 0) { Serial.printf("TLS: key parse failed: -0x%x\n", -r); return false; }
-
-  r = mbedtls_ssl_config_defaults(&_conf, MBEDTLS_SSL_IS_SERVER, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
-  if (r != 0) { Serial.printf("TLS: config defaults failed: -0x%x\n", -r); return false; }
-
-  mbedtls_ssl_conf_max_version(&_conf, MBEDTLS_SSL_MAJOR_VERSION_3, MBEDTLS_SSL_MINOR_VERSION_3);
-  mbedtls_ssl_conf_min_version(&_conf, MBEDTLS_SSL_MAJOR_VERSION_3, MBEDTLS_SSL_MINOR_VERSION_3);
-  mbedtls_ssl_conf_authmode(&_conf, MBEDTLS_SSL_VERIFY_NONE);
-  mbedtls_ssl_conf_renegotiation(&_conf, MBEDTLS_SSL_RENEGOTIATION_ENABLED);
-
-  mbedtls_ssl_conf_rng(&_conf, mbedtls_ctr_drbg_random, &_drbg);
-  mbedtls_ssl_conf_own_cert(&_conf, &_cert, &_pkey);
-
-  // Enable mbedtls debug logging
-  mbedtls_ssl_conf_dbg(&_conf, [](void *ctx, int level, const char *file, int line, const char *str) {
-    if (level <= 1) { // only most important messages
-      Serial.printf("MBEDTLS: %s:%d: %s", file, line, str);
-    }
-  }, NULL);
-
-  r = mbedtls_ssl_setup(&_ssl, &_conf);
-  if (r != 0) { Serial.printf("TLS: ssl setup failed: -0x%x\n", -r); return false; }
-
-  mbedtls_ssl_set_bio(&_ssl, this, bio_send, bio_recv, NULL);
-
-  _ok = true;
-  _dumpLen = 0;
-  _sndDumpLen = 0;
-  _readWantCnt = 0;
-  _readCloseNotify = 0;
-  return true;
-}
-
-// Return the DER length of a single ASN.1 SEQUENCE at buf, or 0 on error
-static size_t der_seq_length(const uint8_t *buf, size_t maxlen) {
+static size_t tlsDerSeqLength(const uint8_t *buf, size_t maxlen) {
   if (maxlen < 2 || buf[0] != 0x30) return 0;
   size_t len;
   if (buf[1] < 0x80) {
@@ -96,65 +91,15 @@ bool TlsWiFiClient::beginDer(WiFiClient *tcp, const uint8_t *certDer, size_t cer
   _hsStart = 0;
   _hsState = 0;
   _ok = false;
+  _sslReady = false;
 
-  int r;
-  r = mbedtls_ctr_drbg_seed(&_drbg, mbedtls_entropy_func, &_entropy, (const uint8_t *)TAG, strlen(TAG));
-  if (r != 0) { Serial.printf("TLS: drbg seed failed: -0x%x\n", -r); return false; }
+  if (!tlsServerInitShared(certDer, certLen, keyDer, keyLen)) return false;
 
-  // Re-init cert/key in case constructor didn't fully reset
-  mbedtls_x509_crt_free(&_cert);
-  mbedtls_x509_crt_init(&_cert);
-  mbedtls_pk_free(&_pkey);
-  mbedtls_pk_init(&_pkey);
-
-  // Parse chain of concatenated DER certs (leaf + intermediates)
-  size_t off = 0;
-  while (off < certLen) {
-    size_t derLen = der_seq_length(certDer + off, certLen - off);
-    if (derLen == 0) {
-      Serial.printf("TLS: bad DER at offset %u\n", (unsigned)off);
-      return false;
-    }
-    r = mbedtls_x509_crt_parse(&_cert, certDer + off, derLen);
-    if (r != 0) {
-      Serial.printf("TLS: cert parse failed at offset %u: -0x%x\n", (unsigned)off, -r);
-      return false;
-    }
-    off += derLen;
-  }
-
-  r = mbedtls_pk_parse_key(&_pkey, keyDer, keyLen, NULL, 0);
-  if (r != 0) { Serial.printf("TLS: key parse failed: -0x%x\n", -r); return false; }
-
-  // ... remainder identical to begin()
-  r = mbedtls_ssl_config_defaults(&_conf, MBEDTLS_SSL_IS_SERVER, MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT);
-  if (r != 0) { Serial.printf("TLS: config defaults failed: -0x%x\n", -r); return false; }
-
-  mbedtls_ssl_conf_max_version(&_conf, MBEDTLS_SSL_MAJOR_VERSION_3, MBEDTLS_SSL_MINOR_VERSION_3);
-  mbedtls_ssl_conf_min_version(&_conf, MBEDTLS_SSL_MAJOR_VERSION_3, MBEDTLS_SSL_MINOR_VERSION_3);
-  mbedtls_ssl_conf_authmode(&_conf, MBEDTLS_SSL_VERIFY_NONE);
-  mbedtls_ssl_conf_renegotiation(&_conf, MBEDTLS_SSL_RENEGOTIATION_ENABLED);
-
-  mbedtls_ssl_conf_rng(&_conf, mbedtls_ctr_drbg_random, &_drbg);
-  mbedtls_ssl_conf_own_cert(&_conf, &_cert, &_pkey);
-
-  // Enable mbedtls debug logging
-  mbedtls_ssl_conf_dbg(&_conf, [](void *ctx, int level, const char *file, int line, const char *str) {
-    if (level <= 1) {
-      Serial.printf("MBEDTLS: %s:%d: %s", file, line, str);
-    }
-  }, NULL);
-
-  r = mbedtls_ssl_setup(&_ssl, &_conf);
+  int r = mbedtls_ssl_setup(&_ssl, &s_srv.conf);
   if (r != 0) { Serial.printf("TLS: ssl setup failed: -0x%x\n", -r); return false; }
-
+  _sslReady = true;
   mbedtls_ssl_set_bio(&_ssl, this, bio_send, bio_recv, NULL);
-
   _ok = true;
-  _dumpLen = 0;
-  _sndDumpLen = 0;
-  _readWantCnt = 0;
-  _readCloseNotify = 0;
   return true;
 }
 
@@ -171,20 +116,13 @@ int TlsWiFiClient::continueHandshake() {
   }
 
   _hsRetries++;
-
-  int c = (_tcp ? _tcp->connected() : 0);
-  int a = (_tcp ? _tcp->available() : 0);
-
-  if (_hsRetries <= 3 || a > 0) {
-    Serial.printf("TLS: handshake attempt %d, connected=%d available=%d dumpLen=%d\n",
-                  _hsRetries, c, a, _dumpLen);
-  }
+  (void)0;
 
   int r = mbedtls_ssl_handshake(&_ssl);
   if (r == 0) {
     _hsDone = true; _hsRetries = 0;
     const char *cs = mbedtls_ssl_get_ciphersuite(&_ssl);
-    if (cs) Serial.printf("TLS: handshake done, cipher=%s\n", cs);
+    if (cs) Serial.printf("TLS[%s]: handshake done, cipher=%s\n", _label, cs);
     return 1;
   }
   if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) {
@@ -196,20 +134,8 @@ int TlsWiFiClient::continueHandshake() {
   char errbuf[128];
   mbedtls_strerror(r, errbuf, sizeof(errbuf));
   int alertLvl = _ssl.in_msg[0], alertDesc = _ssl.in_msg[1];
-  Serial.printf("TLS: handshake error: -0x%x (%s) state=%d alert=%d/%d cs=%04x\n",
-                -r, errbuf, _hsState, alertLvl, alertDesc, cs);
-  if (_dumpLen > 0) {
-    Serial.printf("TLS: recv hex (%d bytes): ", _dumpLen);
-    for (int i = 0; i < (int)_dumpLen && i < 100; i++)
-      Serial.printf("%02x", _dumpBuf[i]);
-    Serial.printf("\n");
-  }
-  if (_sndDumpLen > 0) {
-    Serial.printf("TLS: sent hex (%d bytes): ", _sndDumpLen);
-    for (int i = 0; i < (int)_sndDumpLen && i < 512; i++)
-      Serial.printf("%02x", _sndDumpBuf[i]);
-    Serial.printf("\n");
-  }
+  Serial.printf("TLS[%s]: handshake error: -0x%x (%s) state=%d alert=%d/%d cs=%04x\n",
+                _label, -r, errbuf, _hsState, alertLvl, alertDesc, cs);
   _ok = false;
   return -1;
 }
@@ -224,19 +150,11 @@ void TlsWiFiClient::stop() {
     delete _tcp;
     _tcp = nullptr;
   }
-  mbedtls_ssl_free(&_ssl);
-  mbedtls_ssl_config_free(&_conf);
-  mbedtls_x509_crt_free(&_cert);
-  mbedtls_pk_free(&_pkey);
-  mbedtls_ctr_drbg_free(&_drbg);
-  mbedtls_entropy_free(&_entropy);
-  // Re-init for potential reuse
-  mbedtls_ssl_init(&_ssl);
-  mbedtls_ssl_config_init(&_conf);
-  mbedtls_x509_crt_init(&_cert);
-  mbedtls_pk_init(&_pkey);
-  mbedtls_entropy_init(&_entropy);
-  mbedtls_ctr_drbg_init(&_drbg);
+  if (_sslReady) {
+    mbedtls_ssl_free(&_ssl);
+    mbedtls_ssl_init(&_ssl);
+    _sslReady = false;
+  }
   _hsDone = false;
   _rlen = 0;
   _rpos = 0;
@@ -244,100 +162,23 @@ void TlsWiFiClient::stop() {
 
 size_t TlsWiFiClient::write(uint8_t b) { return write(&b, 1); }
 
-// Manually encrypt and send a TLS Application Data record, bypassing
-// mbedtls_ssl_write().  The ESP32 mbedTLS port's ssl_decrypt_buf()
-// breaks after a write (returns WANT_READ despite valid records), so
-// we keep the read context pristine by never calling mbedtls_ssl_write().
+// Encrypt and send a TLS Application Data record through mbedTLS. Using
+// mbedtls_ssl_write keeps record counters, cipher contexts and retries in
+// sync for every client.
 size_t TlsWiFiClient::write(const uint8_t *buf, size_t size) {
   if (!_ok || !_hsDone) return 0;
   if (size == 0) return 0;
-
-  mbedtls_ssl_transform *t = _ssl.transform_out;
-  if (!t) { _ok = false; return 0; }
-
-  // Log transform details and both sequence number fields
-  Serial.printf("TLS: manw write size=%d ivlen=%d fixiv=%d taglen=%d expl=%d "
-                "out_ctr=%02x%02x%02x%02x%02x%02x%02x%02x "
-                "cur_out=%02x%02x%02x%02x%02x%02x%02x%02x\n",
-                (int)size, (int)t->ivlen, (int)t->fixed_ivlen, (int)t->taglen,
-                (int)(t->ivlen - t->fixed_ivlen),
-                _ssl.out_ctr[0], _ssl.out_ctr[1], _ssl.out_ctr[2], _ssl.out_ctr[3],
-                _ssl.out_ctr[4], _ssl.out_ctr[5], _ssl.out_ctr[6], _ssl.out_ctr[7],
-                _ssl.cur_out_ctr[0], _ssl.cur_out_ctr[1], _ssl.cur_out_ctr[2], _ssl.cur_out_ctr[3],
-                _ssl.cur_out_ctr[4], _ssl.cur_out_ctr[5], _ssl.cur_out_ctr[6], _ssl.cur_out_ctr[7]);
-
-  // Build nonce = fixed_iv || explicit_nonce
-  size_t expl = t->ivlen - t->fixed_ivlen;
-  // Use cur_out_ctr (the authoritative outbound record sequence number)
-  uint8_t nonce[16];
-  memcpy(nonce, t->iv_enc, t->fixed_ivlen);
-  memcpy(nonce + t->fixed_ivlen, _ssl.cur_out_ctr, expl);
-
-  // TLS record header
-  uint8_t hdr[5];
-  hdr[0] = MBEDTLS_SSL_MSG_APPLICATION_DATA;
-  hdr[1] = (uint8_t)_ssl.major_ver;
-  hdr[2] = (uint8_t)_ssl.minor_ver;
-  uint16_t rec_len = (uint16_t)(expl + size + t->taglen);
-  hdr[3] = (uint8_t)(rec_len >> 8);
-  hdr[4] = (uint8_t)(rec_len & 0xFF);
-
-  // AAD = outbound seq_num (8) || type (1) || version (2) || TLSCompressed.length (2)
-  // TLSCompressed.length is the PLAINTEXT length, NOT the total TLS record length
-  uint8_t aad[13];
-  memcpy(aad, _ssl.cur_out_ctr, 8);
-  aad[8] = hdr[0]; aad[9] = hdr[1]; aad[10] = hdr[2];
-  aad[11] = (uint8_t)(size >> 8);
-  aad[12] = (uint8_t)(size & 0xFF);
-
-  // Encrypt — output gets ciphertext || tag (olen = size + taglen)
-  uint8_t ct_buf[size + t->taglen];
-  size_t ctlen = 0;
-  int ret = mbedtls_cipher_auth_encrypt_ext(&t->cipher_ctx_enc,
-                                            nonce, t->ivlen,
-                                            aad, sizeof(aad),
-                                            buf, size,
-                                            ct_buf, sizeof(ct_buf), &ctlen,
-                                            t->taglen);
-  if (ret != 0) {
-    Serial.printf("TLS: encrypt error: -0x%x\n", -ret);
+  int r = mbedtls_ssl_write(&_ssl, buf, size);
+  if (r <= 0) {
+    Serial.printf("TLS[%s]: ssl_write error -0x%x\n", _label, -r);
+    _ok = false;
     return 0;
   }
-
-  // Write header + explicit_nonce + (ciphertext || tag)
-  _tcp->write(hdr, 5);
-  _tcp->write(nonce + t->fixed_ivlen, expl);
-  _tcp->write(ct_buf, ctlen);
-  _tcp->flush();
-
-  // Invalidate key_in_hardware for both transforms so the next read/write
-  // on this downstream context forces a hardware reload.
-  for (auto *t : { _ssl.transform_in, _ssl.transform_out }) {
-    if (!t) continue;
-    for (auto *ctx : { &t->cipher_ctx_dec, &t->cipher_ctx_enc }) {
-      if (!ctx->cipher_info || !ctx->cipher_ctx) continue;
-      mbedtls_cipher_type_t ct2 = ctx->cipher_info->type;
-      if (ct2 < MBEDTLS_CIPHER_AES_128_ECB || ct2 > MBEDTLS_CIPHER_AES_256_KWP)
-        continue;
-      if (ctx->cipher_info->mode == MBEDTLS_MODE_GCM ||
-          ctx->cipher_info->mode == MBEDTLS_MODE_CCM) {
-        esp_gcm_context *gcm = (esp_gcm_context *)ctx->cipher_ctx;
-        gcm->aes_ctx.key_in_hardware = 0;
-      } else {
-        esp_aes_context *aes = (esp_aes_context *)ctx->cipher_ctx;
-        aes->key_in_hardware = 0;
-      }
-    }
-  }
-
-  // Increment outbound sequence number (both copies)
-  for (int i = 7; i >= 0; i--)
-    if (++_ssl.cur_out_ctr[i] != 0) break;
-  for (int i = 7; i >= 0; i--)
-    if (++_ssl.out_ctr[i] != 0) break;
-
-  Serial.printf("TLS: manw wrote %d bytes (enc %d)\n", (int)(5 + expl + ctlen), (int)size);
-  return size;
+  // NOTE: never call WiFiClient::flush() here. In the Arduino ESP32 core it
+  // drains and discards the RX buffer, which destroys pipelined TLS records
+  // (e.g. SUBSCRIBE + PUBLISH sent together) and desynchronises record
+  // sequence numbers, surfacing later as -0x7180 MAC verification failures.
+  return (size_t)r;
 }
 
 int TlsWiFiClient::available() {
@@ -387,21 +228,6 @@ int TlsWiFiClient::read(uint8_t *buf, size_t size) {
       if (r >= 0) {
         total += r;
       } else if (r == MBEDTLS_ERR_SSL_WANT_READ) {
-        // Log internal state after WANT_READ to understand the bug
-        if (_readWantCnt == 0 || _readWantCnt % 5 == 0) {
-        // Dump first bytes of in_buf to check for lingering decrypted data
-        uint32_t ib0 = 0, ib4 = 0, ib8 = 0;
-        if (_ssl.in_buf) {
-          ib0 = _ssl.in_buf[0] | (_ssl.in_buf[1]<<8) | (_ssl.in_buf[2]<<16) | (_ssl.in_buf[3]<<24);
-          ib4 = _ssl.in_buf[4] | (_ssl.in_buf[5]<<8) | (_ssl.in_buf[6]<<16) | (_ssl.in_buf[7]<<24);
-          ib8 = _ssl.in_buf[8] | (_ssl.in_buf[9]<<8) | (_ssl.in_buf[10]<<16) | (_ssl.in_buf[11]<<24);
-        }
-        Serial.printf("TLS: ssl_read=WANT_READ state=%d off=%p msglen=%d left=%d hslen=%d t_in=%p ol=%d hs=%p type=%d inbuf=%08x %08x %08x\n",
-                      _ssl.state, (void*)_ssl.in_offt, _ssl.in_msglen,
-                      _ssl.in_left, _ssl.in_hslen, (void*)_ssl.transform_in,
-                      _ssl.out_left, (void*)_ssl.handshake, _ssl.in_msgtype,
-                      (unsigned)ib0, (unsigned)ib4, (unsigned)ib8);
-      }
       // Retry only if mbedTLS has buffered record data or TCP has raw data.
       // If neither has data, no point retrying — nothing will arrive.
       bool gotData = false;
@@ -418,22 +244,22 @@ int TlsWiFiClient::read(uint8_t *buf, size_t size) {
         }
       }
       if (!gotData) {
-        _readWantCnt++;
-        if (_readWantCnt <= 5 || _readWantCnt % 10 == 0) {
-          Serial.printf("TLS: read WANT_READ cnt=%d avail=%d tcpAvail=%d inBuf=%d feed=%d\n",
-                        _readWantCnt, mbedtls_ssl_get_bytes_avail(&_ssl),
-                        _tcp ? _tcp->available() : -1,
-                        _ssl.in_left, _feedLen);
-        }
         return total > 0 ? (int)total : -1;
       }
     } else if (r == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
-      _readCloseNotify++;
       return total > 0 ? (int)total : -1;
     } else {
       char errbuf[128];
       mbedtls_strerror(r, errbuf, sizeof(errbuf));
-      Serial.printf("TLS: ssl_read error: -0x%x (%s)\n", -r, errbuf);
+      Serial.printf("TLS[%s]: ssl_read error: -0x%x (%s) state=%d in_msgtype=%d in_msglen=%u in_left=%u\n",
+                    _label, -r, errbuf, _ssl.state, _ssl.in_msgtype,
+                    (unsigned)_ssl.in_msglen, (unsigned)_ssl.in_left);
+      if (_ssl.in_hdr) {
+        Serial.printf("TLS[%s]: hdr %02x %02x %02x %02x %02x in_ctr %02x%02x%02x%02x%02x%02x%02x%02x\n",
+                      _label, _ssl.in_hdr[0], _ssl.in_hdr[1], _ssl.in_hdr[2], _ssl.in_hdr[3], _ssl.in_hdr[4],
+                      _ssl.in_ctr[0], _ssl.in_ctr[1], _ssl.in_ctr[2], _ssl.in_ctr[3],
+                      _ssl.in_ctr[4], _ssl.in_ctr[5], _ssl.in_ctr[6], _ssl.in_ctr[7]);
+      }
       _ok = false;
       return total > 0 ? (int)total : -1;
     }
@@ -443,32 +269,10 @@ int TlsWiFiClient::read(uint8_t *buf, size_t size) {
 
 int TlsWiFiClient::peek() { return -1; }
 void TlsWiFiClient::flush() {
-  // Flush the underlying TCP send buffer (forces lwIP tcp_output)
-  if (_tcp) _tcp->flush();
+  // No-op: WiFiClient::flush() discards unread RX data (see write()).
 }
-void TlsWiFiClient::flushWrites() {
-  if (!_ok || !_hsDone) return;
-  // Flush the TCP send buffer so the client receives pending TLS records
-  if (_tcp) _tcp->flush();
-}
-void TlsWiFiClient::clearKeyInHardware() {
-  for (auto *t : { _ssl.transform_in, _ssl.transform_out }) {
-    if (!t) continue;
-    for (auto *ctx : { &t->cipher_ctx_dec, &t->cipher_ctx_enc }) {
-      if (!ctx->cipher_info || !ctx->cipher_ctx) continue;
-      mbedtls_cipher_type_t ct = ctx->cipher_info->type;
-      if (ct < MBEDTLS_CIPHER_AES_128_ECB || ct > MBEDTLS_CIPHER_AES_256_KWP)
-        continue;
-      if (ctx->cipher_info->mode == MBEDTLS_MODE_GCM ||
-          ctx->cipher_info->mode == MBEDTLS_MODE_CCM) {
-        esp_gcm_context *gcm = (esp_gcm_context *)ctx->cipher_ctx;
-        gcm->aes_ctx.key_in_hardware = 0;
-      } else {
-        esp_aes_context *aes = (esp_aes_context *)ctx->cipher_ctx;
-        aes->key_in_hardware = 0;
-      }
-    }
-  }
+void TlsWiFiClient::setLabel(const char *label) {
+  if (label) strlcpy(_label, label, sizeof(_label));
 }
 
 uint8_t TlsWiFiClient::connected() {
@@ -487,31 +291,12 @@ int TlsWiFiClient::bio_recv(void *ctx, unsigned char *buf, size_t len) {
     memcpy(buf, c->_feedBuf, cp);
     c->_feedLen -= cp;
     if (c->_feedLen > 0) memmove(c->_feedBuf, c->_feedBuf + cp, c->_feedLen);
-    if (c->_dumpLen < sizeof(c->_dumpBuf)) {
-      size_t dcp = (cp > sizeof(c->_dumpBuf) - c->_dumpLen) ? sizeof(c->_dumpBuf) - c->_dumpLen : cp;
-      memcpy(c->_dumpBuf + c->_dumpLen, buf, dcp);
-      c->_dumpLen += dcp;
-    }
     return cp;
   }
 
   if (!c->_tcp || !c->_tcp->connected()) return MBEDTLS_ERR_SSL_CONN_EOF;
   int r = c->_tcp->read(buf, len);
-  if (r > 0) {
-    if (c->_dumpLen < sizeof(c->_dumpBuf)) {
-      size_t cp = (size_t)r > sizeof(c->_dumpBuf) - c->_dumpLen ? sizeof(c->_dumpBuf) - c->_dumpLen : (size_t)r;
-      memcpy(c->_dumpBuf + c->_dumpLen, buf, cp);
-      c->_dumpLen += cp;
-    }
-    if (c->_bioLogCnt < 20) {
-      c->_bioLogCnt++;
-      int tcpA = c->_tcp ? c->_tcp->available() : -1;
-      int hd = (r >= 5) ? (buf[0] << 16 | buf[1] << 8 | buf[2]) : -1;
-      Serial.printf("TLS: bio_recv[%d] len=%d ret=%d tcpAvail=%d hd=%06x\n",
-                    c->_bioLogCnt, (int)len, r, tcpA, hd);
-    }
-    return r;
-  }
+  if (r > 0) return r;
   // WiFiClient::read() returns -1 (or 0) when the buffer is empty — not an
   // error.  Only return CONN_EOF if the TCP connection has actually closed.
   if (!c->_tcp->connected()) return MBEDTLS_ERR_SSL_CONN_EOF;
@@ -521,24 +306,22 @@ int TlsWiFiClient::bio_recv(void *ctx, unsigned char *buf, size_t len) {
 int TlsWiFiClient::bio_send(void *ctx, const unsigned char *buf, size_t len) {
   TlsWiFiClient *c = (TlsWiFiClient *)ctx;
   if (!c->_tcp || !c->_tcp->connected()) return MBEDTLS_ERR_SSL_CONN_EOF;
-  // Accumulate sent data for debugging
-  if (c->_sndDumpLen < sizeof(c->_sndDumpBuf)) {
-    size_t cp = len > sizeof(c->_sndDumpBuf) - c->_sndDumpLen ? sizeof(c->_sndDumpBuf) - c->_sndDumpLen : len;
-    memcpy(c->_sndDumpBuf + c->_sndDumpLen, buf, cp);
-    c->_sndDumpLen += cp;
-  }
   // Retry until all bytes are written.  WiFiClient::write() may return fewer
   // bytes than requested when the lwIP send buffer is full; returning
   // WANT_WRITE to mbedTLS leaves out_left > 0, causing every subsequent
   // mbedtls_ssl_read() to return WANT_READ (because it tries to flush
   // output first).
   size_t total = 0;
+  unsigned long start = millis();
   while (total < len) {
     int r = c->_tcp->write(buf + total, len - total);
     if (r > 0) {
       total += (size_t)r;
+      start = millis();
     } else {
       if (!c->_tcp->connected()) return MBEDTLS_ERR_SSL_CONN_EOF;
+      // Stalled client must not block the gateway forever.
+      if (millis() - start > 3000) return MBEDTLS_ERR_SSL_TIMEOUT;
       // TCP send buffer full — yield and retry
       delay(1);
     }

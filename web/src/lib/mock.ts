@@ -10,6 +10,7 @@ import type {
   StatusResponse,
   WifiNetwork,
   WifiUpdate,
+  LedUpdate,
 } from './types';
 
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
@@ -17,6 +18,7 @@ const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
 const DEFAULT_CONFIG: ConfigResponse = {
   printer: { host: '192.168.1.50', serial: '01P00A123456789', model: 'P1S', accessCodeSet: true },
   wifi: { ssid: 'Demo-WLAN', passSet: true, hostname: 'bambutagger-gateway' },
+  led: { brightness: 20 },
 };
 
 const DEMO_NETWORKS: WifiNetwork[] = [
@@ -146,6 +148,14 @@ export class MockBackend implements Backend {
     if (update.hostname) this.config.wifi.hostname = update.hostname.toLowerCase();
     this.log('I', `Netzwerkkonfiguration gespeichert (SSID=${this.config.wifi.ssid || 'nur Hotspot'}, Hostname=${this.config.wifi.hostname})`);
     return { config: JSON.parse(JSON.stringify(this.config)) as ConfigResponse, rebootRequired: true };
+  }
+
+  async updateLed(update: LedUpdate) {
+    await sleep(180);
+    const brightness = Math.max(0, Math.min(100, Math.round(update.brightness)));
+    this.config.led = { brightness };
+    this.log('I', `LED-Helligkeit gespeichert: ${brightness}%`);
+    return { config: JSON.parse(JSON.stringify(this.config)) as ConfigResponse, rebootRequired: false };
   }
 
   async scanWifi(): Promise<WifiNetwork[]> {

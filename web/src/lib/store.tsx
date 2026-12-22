@@ -10,6 +10,7 @@ import type {
   StatusResponse,
   WifiNetwork,
   WifiUpdate,
+  LedUpdate,
 } from './types';
 
 const DEVICE_KEY = 'gateway.remoteDevice';
@@ -34,6 +35,7 @@ interface GatewayContextValue {
   refresh(): Promise<void>;
   updatePrinter(update: PrinterUpdate): Promise<{ rebootRequired: boolean }>;
   updateWifi(update: WifiUpdate): Promise<{ rebootRequired: boolean }>;
+  updateLed(update: LedUpdate): Promise<{ rebootRequired: boolean }>;
   scanWifi(): Promise<WifiNetwork[]>;
   checkRelease(): Promise<ReleaseInfo>;
   updateFromGithub(): Promise<GithubUpdateResponse>;
@@ -242,6 +244,17 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
     [refresh, requireBackend, toast, withToast],
   );
 
+  const updateLed = useCallback(
+    async (update: LedUpdate) => {
+      const b = requireBackend();
+      const r = await withToast(() => b.updateLed(update), 'LED-Helligkeit gespeichert');
+      setConfig(r.config);
+      await refresh();
+      return { rebootRequired: r.rebootRequired };
+    },
+    [refresh, requireBackend, withToast],
+  );
+
   const scanWifi = useCallback(() => requireBackend().scanWifi(), [requireBackend]);
   const checkRelease = useCallback(() => requireBackend().checkRelease(), [requireBackend]);
   const updateFromGithub = useCallback(() => requireBackend().updateFromGithub(), [requireBackend]);
@@ -338,6 +351,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       refresh,
       updatePrinter,
       updateWifi,
+      updateLed,
       scanWifi,
       checkRelease,
       updateFromGithub,
@@ -361,6 +375,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       refresh,
       updatePrinter,
       updateWifi,
+      updateLed,
       scanWifi,
       checkRelease,
       updateFromGithub,

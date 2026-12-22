@@ -3103,6 +3103,118 @@ select.input {
   font-weight: 600;
 }
 
+/* ---------- RGB LED status codes (Guide page) ----------------------------- */
+
+.led-code-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.led-code-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.led-swatch {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  margin-top: 2px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06), 0 0 18px currentColor;
+}
+
+.led-orange { background: #ff7a1a; color: #ff7a1a; }
+.led-blue { background: #2f8cff; color: #2f8cff; }
+.led-amber { background: #ffb020; color: #ffb020; }
+.led-cyan { background: #22e0e0; color: #22e0e0; }
+.led-green { background: #24e06a; color: #24e06a; }
+.led-purple { background: #aa3cff; color: #aa3cff; }
+.led-white { background: #ffffff; color: #ffffff; }
+
+.led-code-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.led-code-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.led-pattern {
+  font-size: 11.5px;
+  color: var(--text-soft);
+}
+
+.led-meaning {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.led-footnote {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.led-footnote code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--bg-deep);
+  border: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-soft);
+}
+
+@keyframes ledBreath {
+  0%, 100% { opacity: 0.35; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06), 0 0 6px currentColor; }
+  50% { opacity: 1; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.08), 0 0 22px currentColor; }
+}
+
+.led-breath {
+  animation: ledBreath 3s ease-in-out infinite;
+}
+
+@keyframes ledBlink {
+  0%, 49.9% { opacity: 1; }
+  50%, 100% { opacity: 0.15; }
+}
+
+.led-blink-slow {
+  animation: ledBlink 1s step-end infinite;
+}
+
+.led-blink-fast {
+  animation: ledBlink 0.24s step-end infinite;
+}
+
+.led-blink-ota {
+  animation: ledBlink 0.3s step-end infinite;
+}
+
+.led-brightness {
+  padding: 14px 0 4px;
+  border-top: 1px solid var(--line);
+  margin-bottom: 4px;
+}
+
+.led-brightness .slider-row {
+  margin-bottom: 10px;
+}
+
 .gw-table-wrap {
   overflow-x: auto;
   margin-bottom: 14px;

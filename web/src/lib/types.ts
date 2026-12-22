@@ -73,6 +73,15 @@ export interface WifiConfig {
 export interface ConfigResponse {
   printer: PrinterConfig;
   wifi: WifiConfig;
+  led: LedConfig;
+}
+
+export interface LedConfig {
+  brightness: number;
+}
+
+export interface LedUpdate {
+  brightness: number;
 }
 
 export interface PrinterUpdate {

@@ -3,62 +3,27 @@
 #include <ESPmDNS.h>
 #include <mbedtls/base64.h>
 #include <Preferences.h>
-#include "mbedtls_compat.h"
-#include <mbedtls/cipher.h>
-#include <aes/esp_aes.h>
-#include <aes/esp_aes_gcm.h>
 
 // Derived class to access WiFiClientSecure's protected sslclient member
 struct UpstreamClient : public WiFiClientSecure {
   mbedtls_ssl_context *sslCtx() { return &sslclient->ssl_ctx; }
 };
-
-// Invalidate AES key-in-hardware flags for all transforms in the given SSL
-// context.  The ESP32's single AES hardware register is shared across all
-// TLS contexts.  When one context operates it loads its key into the
-// shared register and sets its own key_in_hardware=1; the other context's
-// flag stays 1 (stale) so it skips the reload on the next operation and
-// silently uses the wrong key.
-//
-// Instead of loading a key (which leaves key_in_hardware=1, immediately
-// stale), we clear key_in_hardware to 0.  This forces the next AES
-// operation to reload from the stored context, regardless of which key is
-// currently in the hardware register.
-//
-// IMPORTANT: only AES-based ciphers (GCM, CCM, CBC, etc.) go through the
-// shared hardware register.  Non-AES ciphers (ChaCha20-Poly1305) are
-// skipped to avoid corrupting their different cipher_ctx struct layout.
-static void invalidateAesKeys(mbedtls_ssl_context *ssl) {
-  if (!ssl) return;
-  for (auto *t : { ssl->transform_in, ssl->transform_out }) {
-    if (!t) continue;
-    for (auto *ctx : { &t->cipher_ctx_dec, &t->cipher_ctx_enc }) {
-      if (!ctx->cipher_info || !ctx->cipher_ctx) continue;
-      mbedtls_cipher_type_t ct = ctx->cipher_info->type;
-      // Only AES-based ciphers use the shared hardware AES key register.
-      // Non-AES ciphers (e.g. ChaCha20-Poly1305) have a different
-      // cipher_ctx layout and must not be cast to esp_gcm_context.
-      if (ct < MBEDTLS_CIPHER_AES_128_ECB || ct > MBEDTLS_CIPHER_AES_256_KWP)
-        continue;
-      if (ctx->cipher_info->mode == MBEDTLS_MODE_GCM ||
-          ctx->cipher_info->mode == MBEDTLS_MODE_CCM) {
-        // GCM/CCM: cipher_ctx is esp_gcm_context with embedded aes_ctx
-        esp_gcm_context *gcm = (esp_gcm_context *)ctx->cipher_ctx;
-        gcm->aes_ctx.key_in_hardware = 0;
-      } else {
-        // Non-AEAD AES (CBC, ECB, CTR, etc.): cipher_ctx is esp_aes_context
-        esp_aes_context *aes = (esp_aes_context *)ctx->cipher_ctx;
-        aes->key_in_hardware = 0;
-      }
-    }
-  }
-}
 #endif
 
 static char reportTopic[64];
 static char requestTopic[64];
 static char localReportTopic[64];
 static char localRequestTopic[64];
+
+// Map a downstream subscription/publish topic to the printer-side topic.
+static String upstreamTopicFor(const String &topic, const GatewayConfig *cfg) {
+  if (!cfg || strcmp(cfg->gatewaySerial, cfg->printerSerial) == 0) return topic;
+  String pfx = String("device/") + cfg->gatewaySerial;
+  if (topic.startsWith(pfx)) {
+    return String("device/") + cfg->printerSerial + topic.substring(pfx.length());
+  }
+  return topic;
+}
 
 // DER to PEM conversion using mbedTLS base64
 static void derToPem(const uint8_t *der, size_t derLen, char *pem, size_t pemSize) {
@@ -85,7 +50,7 @@ static void derToPem(const uint8_t *der, size_t derLen, char *pem, size_t pemSiz
 MqttBridge::MqttBridge()
   : _localServer(MQTT_LOCAL_PORT),
     _tlsServer(MQTT_PRINTER_PORT),
-    _lastReconnect(0), _cfg(nullptr) {
+    _lastReconnect(0), _reconnectDelay(5000), _cfg(nullptr) {
   for (int i = 0; i < MAX_MQTT_CLIENTS; i++) {
     _clients[i].active = false;
     _clients[i].isTls = false;
@@ -207,12 +172,11 @@ void MqttBridge::loop() {
     // Attempt upstream MQTT connection (only if printer is configured and WiFi is up)
     if (WiFi.isConnected() && _cfg && strlen(_cfg->printerHost) > 0) {
       unsigned long now = millis();
-      if (now - _lastReconnect > 5000) {
+      if (now - _lastReconnect >= _reconnectDelay) {
         _lastReconnect = now;
         if (connectUpstream()) {
-#ifdef ESP32
-          invalidateAesKeys(_upSslCtx);
-#endif
+          _reconnectDelay = 5000;
+          _lastConnectFailed = false;
           char sn[64];
           strncpy(sn, _cfg->printerSerial, sizeof(sn) - 1);
           sn[sizeof(sn) - 1] = 0;
@@ -233,54 +197,29 @@ void MqttBridge::loop() {
           for (int i = 0; i < MAX_MQTT_CLIENTS; i++) {
             if (_clients[i].active) {
               for (uint8_t s = 0; s < _clients[i].subCount; s++) {
-                String upTopic = _clients[i].subs[s].topic;
-                if (strcmp(_cfg->gatewaySerial, _cfg->printerSerial) != 0) {
-                  String pfx = String("device/") + _cfg->gatewaySerial;
-                  if (upTopic.startsWith(pfx))
-                    upTopic = String("device/") + _cfg->printerSerial + upTopic.substring(pfx.length());
-                }
+                String upTopic = upstreamTopicFor(_clients[i].subs[s].topic, _cfg);
                 _pubsub.subscribe(upTopic.c_str(),
                                   _clients[i].subs[s].qos);
               }
             }
           }
+        } else {
+          _lastConnectFailed = true;
+          unsigned long nextDelay = (_reconnectDelay < 15000) ? _reconnectDelay * 2 : 30000;
+          if (nextDelay > 30000) nextDelay = 30000;
+          Serial.printf("MQTT: upstream connect failed (retry in %lu ms)\n", nextDelay);
+          _reconnectDelay = nextDelay;
         }
       }
     }
   } else {
-#ifdef ESP32
-    // Clear upstream AES key in hardware before any upstream TLS operation
-    invalidateAesKeys(_upSslCtx);
-#endif
+    _reconnectDelay = 5000;
     _pubsub.loop();
   }
 
   int ac;
   while ((ac = acceptClient()) >= 0) {}
   if (ac < -1) Serial.printf("MQTT: acceptClient returned %d\n", ac);
-
-  static unsigned long lastDiag = 0;
-  unsigned long now = millis();
-  int active = 0;
-  for (int i = 0; i < MAX_MQTT_CLIENTS; i++) {
-    if (!_clients[i].active) continue;
-    active++;
-  }
-  if (active > 0 && now - lastDiag > 10000) {
-    lastDiag = now;
-    Serial.printf("MQTT: %d active client(s) upConn=%d\n", active, _pubsub.connected());
-  }
-
-#ifdef ESP32
-  // Clear downstream AES keys so each client reloads after upstream ops
-  for (int i = 0; i < MAX_MQTT_CLIENTS; i++) {
-    if (!_clients[i].active) continue;
-    if (_clients[i].isTls) {
-      TlsWiFiClient *tls = (TlsWiFiClient *)_clients[i].client;
-      tls->clearKeyInHardware();
-    }
-  }
-#endif
 
   for (int i = 0; i < MAX_MQTT_CLIENTS; i++) {
     if (!_clients[i].active) continue;
@@ -344,7 +283,12 @@ bool MqttBridge::connectUpstream() {
   _upTcp = new WiFiClientSecure();
 #endif
   _upTcp->setInsecure();
-  _upTcp->setTimeout(10000);
+  // WiFiClientSecure::setTimeout() and setHandshakeTimeout() take SECONDS.
+  // Keep upstream attempts short so a dead printer cannot stall the whole
+  // gateway (web UI, downstream MQTT clients, camera and FTPS).
+  _upTcp->setTimeout(3);
+  _upTcp->setHandshakeTimeout(3);
+  _pubsub.setSocketTimeout(4);
 
   const char *host = _cfg->printerHost;
   char resolved[64];
@@ -388,6 +332,14 @@ bool MqttBridge::connectUpstream() {
                             willTopic, 1, true, "offline");
   if (ok) {
     _pubsub.publish(willTopic, "online", true);
+    Serial.printf("MQTT: upstream connected to %s\n", host);
+  } else {
+    Serial.printf("MQTT: upstream CONNECT failed (state=%d)\n", (int)_pubsub.state());
+#ifdef ESP32
+    delete _upTcp; _upTcp = nullptr; _upSslCtx = nullptr;
+#else
+    delete _upTcp; _upTcp = nullptr;
+#endif
   }
   return ok;
 }
@@ -423,19 +375,29 @@ static bool topicMatchesSub(const String &topic, const String &sub) {
 }
 
 void MqttBridge::onUpstreamMessage(char *topic, uint8_t *payload, unsigned int len) {
-  // Translate upstream topic (printer serial) to local topic (gateway serial)
-  String t = topic;
+  String orig = topic;
+  String local = orig;
   if (_cfg && strcmp(_cfg->printerSerial, _cfg->gatewaySerial) != 0) {
     String prefix = String("device/") + _cfg->printerSerial;
-    if (t.startsWith(prefix)) {
-      t = String("device/") + _cfg->gatewaySerial + t.substring(prefix.length());
+    if (local.startsWith(prefix)) {
+      local = String("device/") + _cfg->gatewaySerial + local.substring(prefix.length());
     }
   }
+  // Downstream clients may be configured with either the gateway serial
+  // (discovered as a virtual printer) or the real printer serial (legacy
+  // configuration pointed at the gateway host). Match subscriptions against
+  // both topic variants and deliver using the serial the client subscribed to.
   for (int i = 0; i < MAX_MQTT_CLIENTS; i++) {
     if (!_clients[i].active) continue;
     for (uint8_t s = 0; s < _clients[i].subCount; s++) {
-      if (topicMatchesSub(t, _clients[i].subs[s].topic)) {
-        sendPublish(*_clients[i].client, t, payload, len, 0);
+      const String &sub = _clients[i].subs[s].topic;
+      if (topicMatchesSub(local, sub)) {
+        sendPublish(*_clients[i].client, local, payload, len, 0);
+        _forwarded++;
+        break;
+      }
+      if (local != orig && topicMatchesSub(orig, sub)) {
+        sendPublish(*_clients[i].client, orig, payload, len, 0);
         _forwarded++;
         break;
       }
@@ -452,6 +414,12 @@ int MqttBridge::acceptClient() {
     WiFiClient raw = _tlsServer.accept();
     if (raw) {
       if (!raw.connected()) { raw.stop(); return -1; }
+      if (ESP.getFreeHeap() < TLS_MIN_FREE_HEAP) {
+        Serial.printf("MQTT: TLS client from %s rejected (low heap %u)\n",
+                      raw.remoteIP().toString().c_str(), (unsigned)ESP.getFreeHeap());
+        raw.stop();
+        return -1;
+      }
       raw.setNoDelay(true);
       Serial.printf("MQTT: accept from %s:%d -> %s:%d\n",
                     raw.remoteIP().toString().c_str(), raw.remotePort(),
@@ -496,6 +464,9 @@ int MqttBridge::acceptClient() {
           _clients[i].subCount = 0;
           _clients[i].lastPid = 0;
           _clients[i].lastActivity = millis();
+          char lbl[6];
+          snprintf(lbl, sizeof(lbl), "T%d", i);
+          tls->setLabel(lbl);
           Serial.printf("MQTT: TLS client %d from %s\n", i, raw.remoteIP().toString().c_str());
           return i;
         }
@@ -539,8 +510,14 @@ void MqttBridge::disconnectClient(int idx) {
   if (!_clients[idx].active) return;
   _clients[idx].subCount = 0;
   if (_clients[idx].client) {
-    _clients[idx].client->stop();
-    delete _clients[idx].client;
+    if (_clients[idx].isTls) {
+      TlsWiFiClient *tls = static_cast<TlsWiFiClient *>(_clients[idx].client);
+      tls->stop();
+      delete tls;
+    } else {
+      _clients[idx].client->stop();
+      delete _clients[idx].client;
+    }
     _clients[idx].client = nullptr;
   }
   _clients[idx].active = false;
@@ -554,28 +531,22 @@ void MqttBridge::handleClient(int idx) {
   MqttClientCtx &cl = _clients[idx];
   WiFiClient &c = *cl.client;
 
-#ifdef ESP32
-  // Clear upstream AES keys so publish/subscribe/unsubscribe use correct keys
-  invalidateAesKeys(_upSslCtx);
-#endif
-
   uint8_t header;
   int headerRead = c.read();
   if (headerRead < 0) { return; }
   header = (uint8_t)headerRead;
   cl.lastActivity = millis();
 
-  // Log first MQTT packet type from each client
-  static bool logged[8] = {};
-  if (idx >= 0 && idx < 8 && !logged[idx]) {
-    logged[idx] = true;
-    uint8_t type = (header >> 4) & 0x0F;
-    Serial.printf("MQTT: client %d first pkt type=%d\n", idx, type);
-  }
-
   uint8_t type = (header >> 4) & 0x0F;
   uint32_t remaining = 0;
   if (!readRemainingLength(c, remaining)) return;
+  if (remaining > MQTT_BUFFER_SIZE) {
+    // A packet larger than our upstream buffer cannot be forwarded or
+    // processed safely; drop the connection instead of desynchronising.
+    Serial.printf("MQTT: client %d packet too large (%u)\n", idx, (unsigned)remaining);
+    disconnectClient(idx);
+    return;
+  }
 
   switch (type) {
     case 1: { // CONNECT
@@ -604,31 +575,20 @@ void MqttBridge::handleClient(int idx) {
         if (cidLen > 0 && off + cidLen <= connPos) {
           clientId = String((char *)(connBuf + off), cidLen); off += cidLen;
         }
-        Serial.printf("MQTT: CONNECT proto=%s level=%u flags=0x%02x keepalive=%u cid='%s'\n",
-                      protoName.c_str(), level, flags, keepalive, clientId.c_str());
+        Serial.printf("MQTT: CONNECT '%s' proto=%s level=%u keepalive=%u\n",
+                      clientId.c_str(), protoName.c_str(), level, keepalive);
       }
       delete[] connBuf;
 
-      size_t wret = sendConnAck(c, false, 0);
-      Serial.printf("MQTT: ConnAck write returned %u bytes\n", (unsigned)wret);
-      // Flush pending TLS writes so the client receives ConnAck promptly
+      sendConnAck(c, false, 0);
+      // Pre-read: fetch any data the client pipelined right after CONNECT so
+      // it is not lost while the next loop iteration handles the client.
       if (cl.isTls) {
         TlsWiFiClient *tls = (TlsWiFiClient *)&c;
-        tls->flushWrites();
-        delay(100);
-        // Pre-read: try to fetch any data the client sent after ConnAck.
-        // This MUST happen before handleClient returns because
-        // mbedtls_ssl_read() works here but can fail with WANT_READ
-        // on subsequent calls (after mbedtls_ssl_write() was used).
+        delay(10);
         uint8_t preBuf[512];
         int preR = c.read(preBuf, sizeof(preBuf));
-        if (preR > 0) {
-          tls->bufferReadData(preBuf, preR);
-        }
-        int rawA = tls->rawAvailable();
-        int decA = c.available();
-        Serial.printf("MQTT: ConnAck flush done, preRead=%d avail=%d rawAvail=%d connected=%d\n",
-                      preR, decA, rawA, c.connected());
+        if (preR > 0) tls->bufferReadData(preBuf, preR);
       }
       break;
     }
@@ -660,8 +620,16 @@ void MqttBridge::handleClient(int idx) {
 
       uint32_t payloadLen = remaining - 2 - tlen - (qos > 0 ? 2 : 0);
       uint32_t toRead = (payloadLen > MQTT_BUFFER_SIZE) ? MQTT_BUFFER_SIZE : payloadLen;
-      uint8_t *payload = new uint8_t[toRead ? toRead : 1];
+      uint8_t *payload = new uint8_t[toRead + 1];
       if (toRead > 0 && !readBytes(c, payload, toRead)) { delete[] payload; return; }
+      payload[toRead] = 0;
+      // Drain any excess payload bytes we could not buffer.
+      uint32_t excess = payloadLen - toRead;
+      while (excess > 0) {
+        uint8_t ch;
+        if (!readByte(c, ch)) { delete[] payload; return; }
+        excess--;
+      }
 
       // Fake printer responses when no real printer is connected.
       if (!_pubsub.connected()) {
@@ -722,9 +690,12 @@ void MqttBridge::handleClient(int idx) {
         }
       }
 
+      bool upConn = _pubsub.connected();
       bool pubOk = _pubsub.publish(requestTopic, payload, toRead, false);
-      Serial.printf("MQTT: pub topic='%s' len=%u ok=%d\n",
-                    requestTopic, toRead, pubOk);
+      if (upConn && !pubOk) {
+        Serial.printf("MQTT: upstream publish failed (len=%u state=%d)\n",
+                      (unsigned)toRead, (int)_pubsub.state());
+      }
 
       if (qos == 1) {
         uint8_t ackBuf[2] = {(uint8_t)(pid >> 8), (uint8_t)(pid & 0xFF)};
@@ -765,15 +736,11 @@ void MqttBridge::handleClient(int idx) {
           cl.subCount++;
         }
         // Translate gateway serial to printer serial in the subscription topic
-        String upTopic = subTopic;
-        if (_cfg && strcmp(_cfg->gatewaySerial, _cfg->printerSerial) != 0) {
-          String pfx = String("device/") + _cfg->gatewaySerial;
-          if (upTopic.startsWith(pfx))
-            upTopic = String("device/") + _cfg->printerSerial + upTopic.substring(pfx.length());
-        }
+        String upTopic = upstreamTopicFor(subTopic, _cfg);
         bool subOk = _pubsub.subscribe(upTopic.c_str(), subOpts & 0x03);
-        Serial.printf("MQTT: sub topic='%s' -> up='%s' ok=%d\n",
-                      subTopic.c_str(), upTopic.c_str(), subOk);
+        if (_pubsub.connected() && !subOk) {
+          Serial.printf("MQTT: upstream subscribe failed for '%s'\n", upTopic.c_str());
+        }
       }
 
       sendSubAck(c, pid, topicCount);
@@ -833,23 +800,18 @@ void MqttBridge::handleClient(int idx) {
           }
         }
 
+        String upTopic = upstreamTopicFor(unsubTopic, _cfg);
         bool stillWanted = false;
         for (int j = 0; j < MAX_MQTT_CLIENTS && !stillWanted; j++) {
           if (!_clients[j].active || j == idx) continue;
           for (uint8_t s = 0; s < _clients[j].subCount; s++) {
-            if (_clients[j].subs[s].topic == unsubTopic) {
+            if (upstreamTopicFor(_clients[j].subs[s].topic, _cfg) == upTopic) {
               stillWanted = true;
               break;
             }
           }
         }
         if (!stillWanted) {
-          String upTopic = unsubTopic;
-          if (_cfg && strcmp(_cfg->gatewaySerial, _cfg->printerSerial) != 0) {
-            String pfx = String("device/") + _cfg->gatewaySerial;
-            if (upTopic.startsWith(pfx))
-              upTopic = String("device/") + _cfg->printerSerial + upTopic.substring(pfx.length());
-          }
           _pubsub.unsubscribe(upTopic.c_str());
         }
       }
@@ -886,25 +848,25 @@ size_t MqttBridge::sendConnAck(WiFiClient &c, bool sp, uint8_t rc) {
 }
 
 void MqttBridge::sendSubAck(WiFiClient &c, uint16_t pid, uint8_t count) {
-  uint8_t vh[2] = {(uint8_t)(pid >> 8), (uint8_t)(pid & 0xFF)};
-  c.write((uint8_t)0x90);
-  writeRemainingLength(c, 2 + count);
-  c.write(vh, 2);
-  for (uint8_t i = 0; i < count; i++) {
-    c.write((uint8_t)0x00);
-  }
+  uint8_t pkt[4 + MAX_MQTT_CLIENTS];
+  size_t n = 0;
+  pkt[n++] = 0x90;
+  uint8_t len = 2 + count;
+  pkt[n++] = len;  // < 128, single-byte remaining length
+  pkt[n++] = (uint8_t)(pid >> 8);
+  pkt[n++] = (uint8_t)(pid & 0xFF);
+  for (uint8_t i = 0; i < count && i < MAX_MQTT_CLIENTS; i++) pkt[n++] = 0x00;
+  c.write(pkt, n);
 }
 
 void MqttBridge::sendUnsubAck(WiFiClient &c, uint16_t pid) {
-  uint8_t vh[2] = {(uint8_t)(pid >> 8), (uint8_t)(pid & 0xFF)};
-  c.write((uint8_t)0xB0);
-  writeRemainingLength(c, 2);
-  c.write(vh, 2);
+  uint8_t pkt[4] = {0xB0, 0x02, (uint8_t)(pid >> 8), (uint8_t)(pid & 0xFF)};
+  c.write(pkt, sizeof(pkt));
 }
 
 void MqttBridge::sendPingResp(WiFiClient &c) {
-  c.write((uint8_t)0xD0);
-  writeRemainingLength(c, 0);
+  uint8_t pkt[2] = {0xD0, 0x00};
+  c.write(pkt, sizeof(pkt));
 }
 
 void MqttBridge::sendPublish(WiFiClient &c, const String &topic,
@@ -912,30 +874,32 @@ void MqttBridge::sendPublish(WiFiClient &c, const String &topic,
                              uint8_t qos) {
   uint16_t tlen = topic.length();
   uint32_t totalRemaining = 2 + tlen + len;
-  c.write((uint8_t)((3 << 4) | (qos << 1)));
-  writeRemainingLength(c, totalRemaining);
-  c.write((uint8_t)(tlen >> 8));
-  c.write((uint8_t)(tlen & 0xFF));
-  for (uint16_t i = 0; i < tlen; i++) {
-    c.write((uint8_t)topic[i]);
-  }
+  uint8_t *hdr = new uint8_t[5 + 2 + tlen];
+  size_t n = 0;
+  hdr[n++] = (uint8_t)((3 << 4) | (qos << 1));
+  uint32_t v = totalRemaining;
+  do {
+    uint8_t b = v % 128;
+    v /= 128;
+    if (v > 0) b |= 0x80;
+    hdr[n++] = b;
+  } while (v > 0);
+  hdr[n++] = (uint8_t)(tlen >> 8);
+  hdr[n++] = (uint8_t)(tlen & 0xFF);
+  for (uint16_t i = 0; i < tlen; i++) hdr[n++] = (uint8_t)topic[i];
+  c.write(hdr, n);
+  delete[] hdr;
   if (len > 0) {
     constexpr size_t CHUNK = 2048;
     const uint8_t *p = payload;
     uint32_t rem = len;
     while (rem > 0) {
-      size_t n = (rem > CHUNK) ? CHUNK : rem;
-      c.write(p, n);
-      p += n;
-      rem -= n;
+      size_t chunk = (rem > CHUNK) ? CHUNK : rem;
+      c.write(p, chunk);
+      p += chunk;
+      rem -= chunk;
     }
   }
-#ifdef ESP32
-  // Downstream encrypt (c.write for TLS clients) loaded the downstream AES key
-  // into the shared hardware register, leaving upstream's key_in_hardware stale.
-  // Clear it so the next upstream AES op forces a reload.
-  invalidateAesKeys(_upSslCtx);
-#endif
 }
 
 // ------------------------------------------------------------------
@@ -968,11 +932,18 @@ bool MqttBridge::readRemainingLength(WiFiClient &c, uint32_t &len) {
 }
 
 bool MqttBridge::readBytes(WiFiClient &c, uint8_t *buf, uint32_t len) {
+  unsigned long start = millis();
   while (len > 0) {
     int got = c.read(buf, len);
-    if (got <= 0) return false;
-    buf += got;
-    len -= got;
+    if (got > 0) {
+      buf += got;
+      len -= got;
+      start = millis();
+      continue;
+    }
+    if (!c.connected()) return false;
+    if (millis() - start > 500) return false;
+    delay(2);
   }
   return true;
 }

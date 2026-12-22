@@ -39,12 +39,41 @@ static WiFiUDP _ssdpUdp;
 static bool _ssdpReady = false;
 static unsigned long _ssdpLastNotify = 0;
 char _displayName[32] = "BambuTagger-Gateway";
+static const unsigned long SSDP_NOTIFY_INTERVAL = 4000;
+
+// Bambu Studio expects the internal model id in DevModel (same ids as in its
+// printer profiles), e.g. P2S -> N7, P1S -> C12.
+static const char *ssdpModelCode(const char *model) {
+  if (!model) return "";
+  if (strcmp(model, "P1S") == 0) return "C12";
+  if (strcmp(model, "P1P") == 0) return "C11";
+  if (strcmp(model, "P2S") == 0) return "N7";
+  if (strcmp(model, "X1C") == 0) return "BL-P001";
+  if (strcmp(model, "X1E") == 0) return "C13";
+  if (strcmp(model, "A1") == 0) return "N2S";
+  if (strcmp(model, "A1 Mini") == 0) return "N1";
+  if (strcmp(model, "A2L") == 0) return "N9";
+  return model;
+}
+
+static IPAddress ssdpLocalIp() {
+  if (WiFi.isConnected()) return WiFi.localIP();
+  return WiFi.softAPIP();
+}
+
+static void updateDisplayName(const GatewayConfig *cfg) {
+  size_t gwl = strlen(cfg->gatewaySerial);
+  snprintf(_displayName, sizeof(_displayName), "3DP-%.3s-%.3s",
+    cfg->gatewaySerial,
+    gwl >= 3 ? cfg->gatewaySerial + gwl - 3 : cfg->gatewaySerial);
+}
 
 static void buildSsdpmessage(const GatewayConfig *cfg, char *buf, size_t len, bool isResponse) {
-  IPAddress ipa = WiFi.localIP();
+  IPAddress ipa = ssdpLocalIp();
   char ip[16];
   snprintf(ip, sizeof(ip), "%d.%d.%d.%d", ipa[0], ipa[1], ipa[2], ipa[3]);
   const char *serial = cfg->gatewaySerial;
+  const char *model = ssdpModelCode(cfg->printerModel);
   if (isResponse) {
     snprintf(buf, len,
       "HTTP/1.1 200 OK\r\n"
@@ -57,18 +86,18 @@ static void buildSsdpmessage(const GatewayConfig *cfg, char *buf, size_t len, bo
       "Cache-Control: max-age=1800\r\n"
       "DevModel.bambu.com: %s\r\n"
       "DevName.bambu.com: %s\r\n"
-        "DevConnect.bambu.com: lan\r\n"
-        "DevBind.bambu.com: free\r\n"
-        "Devseclink.bambu.com: secure\r\n"
+      "DevConnect.bambu.com: lan\r\n"
+      "DevBind.bambu.com: free\r\n"
+      "Devseclink.bambu.com: secure\r\n"
       "DevInf.bambu.com: wlan0\r\n"
       "DevVersion.bambu.com: 01.07.00.00\r\n"
       "DevCap.bambu.com: 1\r\n"
       "\r\n",
-      ip, serial, cfg->printerModel, _displayName);
+      ip, serial, model, _displayName);
     } else {
       snprintf(buf, len,
         "NOTIFY * HTTP/1.1\r\n"
-      "Host: 239.255.255.250:2021\r\n"
+      "Host: 239.255.255.250:1990\r\n"
       "Server: UPnP/1.0\r\n"
       "Location: %s\r\n"
       "NT: urn:bambulab-com:device:3dprinter:1\r\n"
@@ -77,22 +106,31 @@ static void buildSsdpmessage(const GatewayConfig *cfg, char *buf, size_t len, bo
       "Cache-Control: max-age=1800\r\n"
       "DevModel.bambu.com: %s\r\n"
       "DevName.bambu.com: %s\r\n"
-        "DevConnect.bambu.com: lan\r\n"
-        "DevBind.bambu.com: free\r\n"
-        "Devseclink.bambu.com: secure\r\n"
+      "DevConnect.bambu.com: lan\r\n"
+      "DevBind.bambu.com: free\r\n"
+      "Devseclink.bambu.com: secure\r\n"
       "DevInf.bambu.com: wlan0\r\n"
       "DevVersion.bambu.com: 01.07.00.00\r\n"
       "DevCap.bambu.com: 1\r\n"
       "\r\n",
-        ip, serial, cfg->printerModel, _displayName);
+        ip, serial, model, _displayName);
   }
+}
+
+static void sendSSDPNotify(const GatewayConfig *cfg) {
+  char buf[512];
+  buildSsdpmessage(cfg, buf, sizeof(buf), false);
+  // Real Bambu printers send NOTIFY to the SSDP multicast group on port 2021.
+  _ssdpUdp.beginPacket(IPAddress(239, 255, 255, 250), SSDP_PORT);
+  _ssdpUdp.write((const uint8_t *)buf, strlen(buf));
+  _ssdpUdp.endPacket();
 }
 
 // Start SSDP responder: bind UDP port 2021, join the SSDP multicast group,
 // and respond to M-SEARCH queries from Bambu Studio.
 static void startSSDP(const GatewayConfig *cfg) {
   if (_ssdpReady) return;
-  if (WiFi.localIP() == IPAddress(0, 0, 0, 0)) return;
+  if (ssdpLocalIp() == IPAddress(0, 0, 0, 0)) return;
 
   IPAddress mcast(239, 255, 255, 250);
   if (_ssdpUdp.beginMulticast(mcast, SSDP_PORT)) {
@@ -107,7 +145,8 @@ static void startSSDP(const GatewayConfig *cfg) {
   }
 
   _ssdpReady = true;
-  _ssdpLastNotify = 0;
+  _ssdpLastNotify = millis();
+  sendSSDPNotify(cfg);
   Serial.printf("SSDP: listening on UDP port %d\n", SSDP_PORT);
 }
 
@@ -124,14 +163,10 @@ static void loopSSDP(const GatewayConfig *cfg) {
 
   unsigned long now = millis();
 
-  // Periodic NOTIFY broadcast (real printers send every ~10s)
-  if (now - _ssdpLastNotify > 10000) {
+  // Periodic NOTIFY like real printers (they announce every ~4 seconds).
+  if (now - _ssdpLastNotify >= SSDP_NOTIFY_INTERVAL) {
     _ssdpLastNotify = now;
-    char buf[512];
-    buildSsdpmessage(cfg, buf, sizeof(buf), false);
-    _ssdpUdp.beginPacket(IPAddress(255, 255, 255, 255), SSDP_PORT);
-    _ssdpUdp.write((const uint8_t *)buf, strlen(buf));
-    _ssdpUdp.endPacket();
+    sendSSDPNotify(cfg);
   }
 
   // Check for incoming M-SEARCH packets
@@ -142,12 +177,13 @@ static void loopSSDP(const GatewayConfig *cfg) {
     if (len > 0) {
       buf[len] = '\0';
       String msg(buf);
+      msg.toUpperCase();
 
       // Respond if this is an M-SEARCH for Bambu printers or ssdp:all
       if (msg.indexOf("M-SEARCH") >= 0 &&
-          (msg.indexOf("bambu") >= 0 ||
-           msg.indexOf("ssdp:all") >= 0 ||
-           msg.indexOf("upnp:rootdevice") >= 0)) {
+          (msg.indexOf("BAMBU") >= 0 ||
+           msg.indexOf("SSDP:ALL") >= 0 ||
+           msg.indexOf("UPNP:ROOTDEVICE") >= 0)) {
         char resp[512];
         buildSsdpmessage(cfg, resp, sizeof(resp), true);
         _ssdpUdp.beginPacket(_ssdpUdp.remoteIP(), _ssdpUdp.remotePort());
@@ -165,6 +201,7 @@ static void startAP(uint8_t mode = WIFI_AP_STA) {
   WiFi.mode((WiFiMode_t)mode);
   delay(100);
   WiFi.setSleep(false);
+  WiFi.setAutoReconnect(true);
   delay(100);
   const char *pass = strlen(GATEWAY_AP_PASS) >= 8 ? GATEWAY_AP_PASS : nullptr;
   if (!WiFi.softAP(GATEWAY_AP_SSID, pass)) {
@@ -189,6 +226,8 @@ static void manageAP() {
   if (staConnected && !apStopped && mode == WIFI_AP_STA) {
     WiFi.softAPdisconnect(true);
     WiFi.mode(WIFI_STA);
+    WiFi.setSleep(false);
+    WiFi.setAutoReconnect(true);
     apStopped = true;
     Serial.println("AP stopped (station connected)");
   } else if (!staConnected && mode == WIFI_STA && strlen(webconfigGetConfig()->stationSsid) > 0) {
@@ -199,17 +238,58 @@ static void manageAP() {
   }
 }
 
+// Keep the station link alive. WiFi.isConnected() can lag behind reality
+// (e.g. after the AP disappears or the association silently breaks), so also
+// watch RSSI/IP and force a fresh association when the link is unusable.
+static void manageWiFi() {
+  GatewayConfig *cfg = webconfigGetConfig();
+  if (strlen(cfg->stationSsid) == 0) return;
+  unsigned long now = millis();
+  static unsigned long lastKick = 0;
+  static uint8_t badChecks = 0;
+
+  if (!WiFi.isConnected()) {
+    badChecks = 0;
+    if (now - lastKick > 10000) {
+      lastKick = now;
+      Serial.printf("WiFi: reconnect attempt (status=%d)\n", (int)WiFi.status());
+      WiFi.reconnect();
+    }
+    return;
+  }
+
+  static unsigned long lastCheck = 0;
+  if (now - lastCheck < 5000) return;
+  lastCheck = now;
+
+  int32_t rssi = WiFi.RSSI();
+  if (rssi == 0 || rssi < -92 || WiFi.localIP() == IPAddress(0, 0, 0, 0)) {
+    if (++badChecks >= 3 && now - lastKick > 15000) {
+      badChecks = 0;
+      lastKick = now;
+      Serial.printf("WiFi: link unhealthy (rssi=%ld) — reassociating\n", (long)rssi);
+      WiFi.disconnect(false, false);
+      WiFi.begin(cfg->stationSsid, cfg->stationPass);
+    }
+  } else {
+    badChecks = 0;
+  }
+}
+
 // Onboard WS2812 RGB status LED (ESP32-S3-DevKitC-1: GPIO48).
 // Status colors:
 //   orange  solid        boot
+//   white   fast blink   OTA update running
 //   blue    breathing    hotspot/setup mode (no home WiFi configured)
 //   amber   slow blink   WiFi configured, connecting
 //   cyan    solid        WiFi up, no printer configured
 //   blue    fast blink   WiFi up, MQTT connecting to printer
+//   violet  slow blink   printer unreachable / fake-printer mode
 //   green   solid        everything connected
 static Adafruit_NeoPixel statusLed(GATEWAY_LED_COUNT, GATEWAY_LED_PIN, NEO_GRB + NEO_KHZ800);
 static uint32_t s_lastLedColor = 0xFFFFFFFFUL;
 static unsigned long s_lastLedMs = 0;
+static uint8_t s_ledBrightnessPct = GATEWAY_LED_BRIGHTNESS_PCT;
 
 static void ledSetup() {
   statusLed.begin();
@@ -222,9 +302,9 @@ static void ledShow(uint8_t r, uint8_t g, uint8_t b) {
   uint32_t packed = ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
   if (packed == s_lastLedColor) return;
   s_lastLedColor = packed;
-  uint8_t sr = (uint16_t)r * GATEWAY_LED_BRIGHTNESS / 255;
-  uint8_t sg = (uint16_t)g * GATEWAY_LED_BRIGHTNESS / 255;
-  uint8_t sb = (uint16_t)b * GATEWAY_LED_BRIGHTNESS / 255;
+  uint8_t sr = (uint16_t)r * s_ledBrightnessPct / 100;
+  uint8_t sg = (uint16_t)g * s_ledBrightnessPct / 100;
+  uint8_t sb = (uint16_t)b * s_ledBrightnessPct / 100;
   uint32_t color = statusLed.Color(sr, sg, sb);
   for (uint16_t i = 0; i < GATEWAY_LED_COUNT; i++) statusLed.setPixelColor(i, color);
   statusLed.show();
@@ -236,12 +316,22 @@ static void ledLoop() {
   s_lastLedMs = now;
 
   GatewayConfig *cfg = webconfigGetConfig();
+  uint8_t pct = ledBrightnessFromConfig(*cfg);
+  if (pct != s_ledBrightnessPct) {
+    s_ledBrightnessPct = pct;
+    s_lastLedColor = 0xFFFFFFFFUL;  // force refresh at new brightness
+  }
   bool staConfig = strlen(cfg->stationSsid) > 0;
   bool staUp = WiFi.isConnected();
   bool printerConfig = strlen(cfg->printerHost) > 0;
   MqttStatus st = ::mqtt.getStatus();
 
-  if (!staConfig) {
+  if (webconfigOtaActive()) {
+    // Firmware update running: fast white blink (150 ms)
+    bool on = ((now / 150UL) % 2UL) == 0;
+    if (on) ledShow(255, 255, 255);
+    else ledShow(0, 0, 0);
+  } else if (!staConfig) {
     // Hotspot/setup mode: breathe blue
     unsigned long cycle = now % 3000UL;
     unsigned long tri = cycle < 1500UL ? cycle : 3000UL - cycle;   // 0..1500
@@ -256,27 +346,52 @@ static void ledLoop() {
     // WiFi up, printer not configured yet
     ledShow(0, 210, 210);
   } else if (st != MQTT_UP) {
-    // Printer MQTT connecting: fast blue blink (120 ms)
-    bool on = ((now / 120UL) % 2UL) == 0;
-    if (on) ledShow(0, 110, 255);
-    else ledShow(0, 0, 0);
+    if (::mqtt.lastConnectFailed()) {
+      // Printer unreachable: violet slow blink (fake-printer mode active)
+      bool on = ((now / 500UL) % 2UL) == 0;
+      if (on) ledShow(170, 60, 255);
+      else ledShow(0, 0, 0);
+    } else {
+      // Printer MQTT connecting: fast blue blink (120 ms)
+      bool on = ((now / 120UL) % 2UL) == 0;
+      if (on) ledShow(0, 110, 255);
+      else ledShow(0, 0, 0);
+    }
   } else {
     // Everything connected: solid green
     ledShow(0, 230, 70);
   }
 }
 
+static void startMdnsServices(const GatewayConfig *cfg) {
+  MDNS.end();
+  if (MDNS.begin(cfg->hostname)) {
+    MDNS.setInstanceName(_displayName);
+    MDNS.addService("bambu", "tcp", MQTT_PRINTER_PORT);
+    MDNS.addServiceTxt((const char *)"bambu", (const char *)"tcp", (const char *)"product", (const char *)ssdpModelCode(cfg->printerModel));
+    MDNS.addServiceTxt((const char *)"bambu", (const char *)"tcp", (const char *)"serial", (const char *)cfg->printerSerial);
+    MDNS.addServiceTxt((const char *)"bambu", (const char *)"tcp", (const char *)"fw_version", (const char *)VERSION);
+    MDNS.addServiceTxt((const char *)"bambu", (const char *)"tcp", (const char *)"cloud", (const char *)"disable");
+    MDNS.addServiceTxt((const char *)"bambu", (const char *)"tcp", (const char *)"usb", (const char *)"no");
+    MDNS.addService("http", "tcp", 80);
+    logAdd('I', "mDNS gestartet: http://%s.local", cfg->hostname);
+  } else {
+    logAdd('W', "mDNS konnte nicht gestartet werden");
+  }
+}
+
 void setup() {
   Serial.begin(115200);
+  ledSetup();
+  ledShow(255, 120, 0);  // Orange solid during boot/startup
   // ESP32-S3 native USB CDC needs time to enumerate before any output
   delay(3000);
   Serial.println("\n\nBambuTagger Gateway " VERSION);
 
-  ledSetup();
-
   // Load config first (EEPROM only, no lwIP needed)
   webconfigInit();
   GatewayConfig *cfg = webconfigGetConfig();
+  updateDisplayName(cfg);
   logAdd('I', "BambuTagger-Gateway %s startet (Hostname %s)", VERSION, cfg->hostname);
 
   // Start WiFi in AP or AP+STA mode depending on whether station is configured.
@@ -293,6 +408,10 @@ void setup() {
   // Now start TCP servers (lwIP is initialized by WiFi in either mode)
   webconfigBegin();
   delay(1000);
+
+  // Advertisement also works in AP-only mode; restarted on station connect.
+  startSSDP(cfg);
+  if (strlen(cfg->stationSsid) == 0) startMdnsServices(cfg);
 
   // apply runtime config to all bridges
   mqtt.begin(cfg);
@@ -339,32 +458,14 @@ static void startStationServices(GatewayConfig *cfg) {
       local.toString().c_str(), MQTT_LOCAL_PORT);
   }
 
+  updateDisplayName(cfg);
+  stopSSDP();
+  delay(20);
   startSSDP(cfg);
-
   Serial.printf("After SSDP — heap: %u\n", ESP.getFreeHeap());
 
-  char printerName[64];
-  // Printer-like identity for the SSDP/mDNS printer advertisement:
-  // 3DP-<first 3 of gateway id>-<last 3 of gateway id>
-  size_t gwl = strlen(cfg->gatewaySerial);
-  snprintf(printerName, sizeof(printerName), "3DP-%.3s-%.3s",
-    cfg->gatewaySerial,
-    gwl >= 3 ? cfg->gatewaySerial + gwl - 3 : cfg->gatewaySerial);
-  strlcpy(_displayName, printerName, sizeof(_displayName));
   // Network name (mDNS / DHCP / OTA) comes from the configurable hostname.
-  if (MDNS.begin(cfg->hostname)) {
-    MDNS.setInstanceName(printerName);
-    MDNS.addService("bambu", "tcp", MQTT_PRINTER_PORT);
-    MDNS.addServiceTxt((const char *)"bambu", (const char *)"tcp", (const char *)"product", (const char *)cfg->printerModel);
-    MDNS.addServiceTxt((const char *)"bambu", (const char *)"tcp", (const char *)"serial", (const char *)cfg->printerSerial);
-    MDNS.addServiceTxt((const char *)"bambu", (const char *)"tcp", (const char *)"fw_version", (const char *)VERSION);
-    MDNS.addServiceTxt((const char *)"bambu", (const char *)"tcp", (const char *)"cloud", (const char *)"disable");
-    MDNS.addServiceTxt((const char *)"bambu", (const char *)"tcp", (const char *)"usb", (const char *)"no");
-    MDNS.addService("http", "tcp", 80);
-    logAdd('I', "mDNS gestartet: http://%s.local", cfg->hostname);
-  } else {
-    logAdd('W', "mDNS konnte nicht gestartet werden");
-  }
+  startMdnsServices(cfg);
 
   ArduinoOTA.setHostname(cfg->hostname);
   ArduinoOTA.onStart([]() { Serial.println("OTA: start"); });
@@ -382,6 +483,7 @@ static void startStationServices(GatewayConfig *cfg) {
 void loop() {
   webconfigLoop();
   manageAP();
+  manageWiFi();
 
   // Debug AP status every 2 seconds
   static int lastStaCount = -1;

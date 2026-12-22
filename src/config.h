@@ -29,6 +29,7 @@ struct GatewayConfig {
   char gatewaySerial[32];
   char printerModel[24];
   char hostname[32];
+  uint8_t ledBrightness;   // 0..100 %, default when unset/invalid
 };
 #pragma pack(pop)
 
@@ -50,7 +51,9 @@ struct GatewayConfig {
 // Onboard WS2812 RGB status LED (ESP32-S3-DevKitC-1: GPIO48)
 #define GATEWAY_LED_PIN       48
 #define GATEWAY_LED_COUNT     1
-// Global brightness cap (0-255) so the onboard LED is not blinding
+// Default brightness percentage of the RGB status LED (0-100)
+#define GATEWAY_LED_BRIGHTNESS_PCT 20
+// Legacy 0-255 value kept for reference
 #define GATEWAY_LED_BRIGHTNESS 48
 #define GATEWAY_AP_CHANNEL    1
 #define GATEWAY_AP_IP         IPAddress(192, 168, 4, 1)
@@ -66,6 +69,10 @@ struct GatewayConfig {
 
 // Limits
 #define MAX_MQTT_CLIENTS      8
+// Minimum free internal heap (bytes) before accepting another TLS client.
+// Each downstream TLS session needs ~35 KB of internal RAM; admitting one
+// more when headroom is low starves lwIP/WiFi and can drop the network link.
+#define TLS_MIN_FREE_HEAP     80000
 #define MAX_TCP_CLIENTS       6
 #define MQTT_BUFFER_SIZE      20480
 

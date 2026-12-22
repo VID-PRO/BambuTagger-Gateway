@@ -58,14 +58,14 @@ export function OverviewPage() {
       icon: <Radio size={18} />,
       name: 'MQTT (Bambu Studio)',
       port: 8883,
-      desc: 'TLS-Passthrough, Ende-zu-Ende zum Drucker',
+      desc: 'TLS, vom Gateway terminiert; SSDP/mDNS-Discovery',
       value: `${host}:8883`,
     },
     {
       icon: <Radio size={18} />,
       name: 'MQTT (lokale Tools)',
       port: 1883,
-      desc: 'Unverschlüsselt, bis zu 8 Clients über eine Verbindung',
+      desc: 'Unverschlüsselt, bis zu 8 Slots über eine Upstream-Verbindung',
       value: `${host}:1883`,
     },
     {
@@ -195,7 +195,7 @@ export function OverviewPage() {
           ))}
         </div>
         <p className="field-hint">
-          <Check size={13} className="inline-icon" /> Port 8883 reicht TLS transparent an den Drucker durch – in Bambu Studio ist keine Zertifikatsprüfung nötig. Der Zugangscode bleibt der deines Druckers.
+          <Check size={13} className="inline-icon" /> Port 8883 terminiert TLS im Gateway mit einer Bambu-ähnlichen Zertifikatskette (CA unter <code>/ca.pem</code>). Das Gateway wird per SSDP/mDNS als Bambu-Drucker erkannt; MQTT-Topics mit Gateway- oder Drucker-Seriennummer werden beide unterstützt. Der Zugangscode bleibt der deines Druckers.
         </p>
       </Card>
 

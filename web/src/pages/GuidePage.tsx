@@ -1,11 +1,19 @@
+import { useEffect, useState } from 'react';
 import { ArrowRight, Check, CircleAlert, Copy, Info, Monitor, Printer, Router, ShieldCheck } from 'lucide-react';
 import { PageHeader, PageLoading } from '../components/PageHeader';
-import { Badge, Button, Callout, Card } from '../components/ui';
+import { Badge, Button, Callout, Card, Slider } from '../components/ui';
 import { useGateway } from '../lib/store';
 
 export function GuidePage() {
   const k = useGateway();
   const s = k.status;
+  const [ledBrightness, setLedBrightness] = useState(k.config?.led?.brightness ?? 20);
+  const [savingLed, setSavingLed] = useState(false);
+
+  useEffect(() => {
+    if (k.config?.led) setLedBrightness(k.config.led.brightness);
+  }, [k.config?.led?.brightness]);
+
   if (!s) return <PageLoading />;
 
   const n = s.network;
@@ -13,12 +21,83 @@ export function GuidePage() {
   const m = s.meta;
   const addr = n.staConnected ? n.ip : n.apIp || '192.168.4.1';
 
+  const ledStates = [
+    {
+      label: 'Orange',
+      pattern: 'Dauerlicht',
+      meaning: 'Startphase / Boot',
+      colorClass: 'led-orange',
+      patternClass: '',
+    },
+    {
+      label: 'Blau',
+      pattern: 'Atmen (langsamer Puls)',
+      meaning: 'Hotspot-/Einrichtungsmodus – kein Heim-WLAN konfiguriert',
+      colorClass: 'led-blue',
+      patternClass: 'led-breath',
+    },
+    {
+      label: 'Bernstein',
+      pattern: 'Langsames Blinken (500 ms)',
+      meaning: 'Heim-WLAN konfiguriert, Verbindung wird aufgebaut',
+      colorClass: 'led-amber',
+      patternClass: 'led-blink-slow',
+    },
+    {
+      label: 'Cyan',
+      pattern: 'Dauerlicht',
+      meaning: 'WLAN verbunden, Drucker noch nicht konfiguriert',
+      colorClass: 'led-cyan',
+      patternClass: '',
+    },
+    {
+      label: 'Blau',
+      pattern: 'Schnelles Blinken (120 ms)',
+      meaning: 'WLAN steht, MQTT-Verbindung zum Drucker wird aufgebaut',
+      colorClass: 'led-blue',
+      patternClass: 'led-blink-fast',
+    },
+    {
+      label: 'Violett',
+      pattern: 'Langsames Blinken (500 ms)',
+      meaning: 'Drucker nicht erreichbar – Fake-Printer-Modus aktiv',
+      colorClass: 'led-purple',
+      patternClass: 'led-blink-slow',
+    },
+    {
+      label: 'Weiß',
+      pattern: 'Schnelles Blinken (150 ms)',
+      meaning: 'Firmware-Update (OTA) läuft',
+      colorClass: 'led-white',
+      patternClass: 'led-blink-ota',
+    },
+    {
+      label: 'Grün',
+      pattern: 'Dauerlicht',
+      meaning: 'Alles verbunden: WLAN und Drucker-MQTT',
+      colorClass: 'led-green',
+      patternClass: '',
+    },
+  ];
+
   const copy = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
       k.toast(`${label} kopiert: ${text}`, 'ok');
     } catch {
       k.toast(`Kopieren nicht möglich: ${text}`, 'info');
+    }
+  };
+
+  const saveLed = async () => {
+    if (savingLed) return;
+    setSavingLed(true);
+    try {
+      await k.updateLed({ brightness: ledBrightness });
+    } catch {
+      /* toast shown by store */
+    } finally {
+      setSavingLed(false);
     }
   };
 
@@ -52,7 +131,7 @@ export function GuidePage() {
           <a className="inline-link" href="#/">
             Übersicht <ArrowRight size={13} />
           </a>{' '}
-          sollte der Drucker-Link <strong>Verbunden</strong> anzeigen. Die LED am XIAO erlischt, sobald WLAN und Drucker-Verbindung stehen.
+          sollte der Drucker-Link <strong>Verbunden</strong> anzeigen. Die Status-LED leuchtet grün, sobald WLAN und Drucker-Verbindung stehen. Alle Farb- und Blinkcodes findest du unten.
         </>
       ),
     },
@@ -60,7 +139,7 @@ export function GuidePage() {
       title: 'Drucker in Bambu Studio hinzufügen',
       body: (
         <>
-          Öffne Bambu Studio → <strong>Vorbereiten</strong> → Drucker-Symbol → <strong>Drucker hinzufügen</strong>. Wähle dein Modell, aktiviere <strong>LAN-Modus</strong> und trage als IP die Gateway-Adresse (<code>{addr}</code>) sowie den Zugangscode deines Druckers ein.
+          Öffne Bambu Studio → <strong>Vorbereiten</strong> → Drucker-Symbol → <strong>Drucker hinzufügen</strong>. Das Gateway wird per SSDP/mDNS als Bambu-Drucker erkannt. Alternativ wählst du dein Modell, aktivierst den <strong>LAN-Modus</strong> und trägst als IP die Gateway-Adresse (<code>{addr}</code>) sowie den Zugangscode deines Druckers ein. Als Seriennummer funktionieren sowohl die Gateway- als auch die Drucker-Seriennummer.
         </>
       ),
     },
@@ -68,7 +147,7 @@ export function GuidePage() {
       title: 'Loslegen',
       body: (
         <>
-          Der Drucker erscheint online. Sende einen Druckauftrag – das Gateway leitet MQTT, Kamera und Dateiübertragung transparent an den echten Drucker weiter.
+          Der Drucker erscheint online. Sende einen Druckauftrag – das Gateway bündelt MQTT über eine gemeinsame Upstream-Verbindung und leitet Kamera sowie Dateiübertragung an den echten Drucker weiter.
         </>
       ),
     },
@@ -83,7 +162,7 @@ export function GuidePage() {
             In fünf Schritten <span className="accent">verbunden.</span>
           </>
         }
-        lead="So richtest du Bambu Studio oder OrcaSlicer über das Gateway ein – ganz ohne Zertifikate oder Cloud-Konto."
+        lead="So richtest du Bambu Studio oder OrcaSlicer über das Gateway ein – ganz ohne Cloud-Konto. Das Gateway wird per SSDP/mDNS als Bambu-Drucker erkannt."
       />
 
       <Card
@@ -101,7 +180,7 @@ export function GuidePage() {
             <span className="gw-port-icon"><Monitor size={18} /></span>
             <div className="gw-port-copy">
               <strong>MQTT für Bambu Studio</strong>
-              <span className="muted small">TLS-Passthrough, Ende-zu-Ende mit dem Druckerzertifikat</span>
+              <span className="muted small">TLS, vom Gateway terminiert (eigenes Bambu-Zertifikat)</span>
               <code className="gw-port-value">{addr}:8883</code>
             </div>
             <button type="button" className="icon-btn gw-copy-btn" aria-label="MQTT-TLS kopieren" onClick={() => void copy(`${addr}:8883`, 'MQTT-TLS')}>
@@ -166,12 +245,12 @@ export function GuidePage() {
         </Card>
 
         <div className="stack-col">
-          <Card eyebrow="HINWEIS" title="TLS-Passthrough" action={<Badge tone="accent">Ohne Zertifikat</Badge>}>
+          <Card eyebrow="HINWEIS" title="TLS, Discovery & Topics" action={<Badge tone="accent">Gateway-Zertifikat</Badge>}>
             <p className="card-text">
-              Port <strong>8883</strong> ist eine transparente TCP-Weiterleitung. Die TLS-Verbindung wird direkt zwischen Bambu Studio und dem echten Drucker ausgehandelt – der Drucker zeigt sein eigenes, von Bambu Lab signiertes Zertifikat. Auf dem Gateway ist <strong>keine Zertifikatsinstallation</strong> nötig.
+              Port <strong>8883</strong> terminiert TLS direkt im Gateway mit einer beim ersten Start erzeugten, Bambu-ähnlichen Zertifikatskette (CA unter <code>/ca.pem</code>). Port <strong>1883</strong> ist unverschlüsselt für lokale Tools. Das Gateway meldet sich per SSDP und mDNS als Bambu-Drucker an; in MQTT-Topics (<code>device/&lt;SN&gt;/report</code>) werden sowohl Gateway- als auch Drucker-Seriennummer akzeptiert.
             </p>
             <Callout tone="info" title="Fake-Printer-Modus">
-              Solange keine Verbindung zum echten Drucker besteht, beantwortet das Gateway MQTT-Anfragen von Bambu Studio mit einer Printer-Identität – so bleibt das Gerät in der Druckerliste sichtbar.
+              Solange keine Verbindung zum echten Drucker besteht, beantwortet das Gateway MQTT-Anfragen von Bambu Studio mit einer Printer-Identität – so bleibt das Gerät in der Druckerliste sichtbar. Die Status-LED blinkt dann violett.
             </Callout>
           </Card>
 
@@ -211,6 +290,45 @@ export function GuidePage() {
           </Card>
         </div>
       </div>
+
+      <Card
+        eyebrow="STATUS-LED"
+        title="RGB-LED-Codes"
+        subtitle="Farbe und Blinkmuster der Onboard-LED zeigen jederzeit den Gateway-Zustand."
+      >
+        <div className="led-code-grid">
+          {ledStates.map((led) => (
+            <div className="led-code-item" key={`${led.label}-${led.pattern}`}>
+              <span className={`led-swatch ${led.colorClass} ${led.patternClass}`} aria-hidden="true" />
+              <div className="led-code-copy">
+                <strong>{led.label}</strong>
+                <span className="led-pattern">{led.pattern}</span>
+                <span className="led-meaning">{led.meaning}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="led-brightness">
+          <Slider
+            label="Helligkeit der Status-LED"
+            value={ledBrightness}
+            min={0}
+            max={100}
+            format={(v) => `${v} %`}
+            onChange={setLedBrightness}
+            hint="0 % schaltet die LED aus. Die Änderung wird sofort ohne Neustart übernommen."
+          />
+          <div className="hero-actions">
+            <Button icon={<Check size={15} />} onClick={() => void saveLed()} loading={savingLed}>
+              Helligkeit speichern
+            </Button>
+            <span className="muted small">Gespeichert: {k.config?.led?.brightness ?? 20} %</span>
+          </div>
+        </div>
+        <p className="led-footnote">
+          Die WS2812-LED sitzt standardmäßig auf GPIO48. Die Helligkeit stellst du hier direkt im Web-UI ein (0–100 %, sofort wirksam, ohne Neustart); Pin und Standardwert stehen in <code>src/config.h</code>.
+        </p>
+      </Card>
     </>
   );
 }
