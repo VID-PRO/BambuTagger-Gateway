@@ -9,7 +9,9 @@
 
 struct ProxyClient {
   WiFiClient *local;
+  WiFiClient *up;
   bool active;
+  unsigned long lastConnectAttempt;
 };
 
 class TcpProxy {
@@ -26,16 +28,13 @@ private:
   uint16_t _localPort, _remotePort;
   const char *_remoteHost;
   uint8_t _maxClients;
-  WiFiClient _upstream;
   WiFiServer _server;
   ProxyClient *_clients;
-  unsigned long _lastReconnect;
 
-  bool _disconnected;
-  bool connectUpstream();
   int acceptClient();
   void disconnectClient(int idx);
   void disconnectAll();
-  void forwardUpToDown();
-  void forwardDownToUp(int idx);
+  bool connectUpstream(ProxyClient &c);
+  void forwardUpToDown(ProxyClient &c);
+  void forwardDownToUp(ProxyClient &c);
 };
