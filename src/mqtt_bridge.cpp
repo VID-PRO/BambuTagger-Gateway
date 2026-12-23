@@ -3,6 +3,7 @@
 #include <ESPmDNS.h>
 #include <mbedtls/base64.h>
 #include <Preferences.h>
+#include "logbuf.h"
 
 // Derived class to access WiFiClientSecure's protected sslclient member
 struct UpstreamClient : public WiFiClientSecure {
@@ -251,10 +252,12 @@ void MqttBridge::loop() {
         if (hs == 0) continue;   // still handshaking
         if (hs < 0) {            // handshake failed
           Serial.printf("MQTT: TLS handshake failed for client %d\n", i);
+          logAdd('W', "MQTT TLS handshake failed (client %d)", i);
           disconnectClient(i);
           continue;
         }
         Serial.printf("MQTT: TLS handshake done for client %d\n", i);
+        logAdd('I', "MQTT TLS handshake OK (client %d)", i);
         // Fall through to handle MQTT once handshake completes
       }
     }
@@ -453,37 +456,41 @@ int MqttBridge::acceptClient() {
       Serial.printf("MQTT: accept from %s:%d -> %s:%d\n",
                     raw.remoteIP().toString().c_str(), raw.remotePort(),
                     raw.localIP().toString().c_str(), raw.localPort());
+      logAdd('I', "MQTT TLS client from %s", raw.remoteIP().toString().c_str());
 
-      // Wait for first byte — need to delay slightly to let Bambu Studio
-      // send the TLS ClientHello before we try to do TLS handshake.
+      // Give clients a brief moment to send their TLS ClientHello. If it
+      // arrives later (some Windows/OpenSSL clients pause after TCP connect),
+      // do NOT drop the socket: mbedTLS will simply return WANT_READ and the
+      // main loop keeps polling until the ClientHello arrives.
       int peeked = -1;
       for (int w = 0; w < 20; w++) {
-        if (!raw.connected()) { raw.stop(); return -1; }
+        if (!raw.connected()) break;
         if (raw.available() > 0) {
           peeked = raw.read();
           break;
         }
         delay(5);
       }
-
-      if (peeked < 0) {
-        Serial.printf("MQTT: probe from %s:%d (closing)\n",
-                      raw.remoteIP().toString().c_str(), raw.remotePort());
-        raw.stop();
-        return -1;
+      if (peeked >= 0) {
+        Serial.printf("MQTT: TLS first byte after %d ms\n", 0);
+      } else {
+        Serial.printf("MQTT: TLS no ClientHello within 100 ms - waiting\n");
+        logAdd('I', "MQTT TLS waiting for ClientHello from %s", raw.remoteIP().toString().c_str());
       }
 
-      // Client sent data — restore the byte and do TLS
+      // Client sent data - restore the byte and do TLS; otherwise start the
+      // non-blocking handshake and wait for data in the main loop.
       WiFiClient *rawTcp = new WiFiClient(raw);
       TlsWiFiClient *tls = new TlsWiFiClient();
       if (!tls->beginDer(rawTcp, _certDer, _certLen, _keyDer, _keyLen)) {
         Serial.println("MQTT: TLS beginDer failed");
+        logAdd('E', "MQTT TLS beginDer failed for %s", raw.remoteIP().toString().c_str());
         delete tls;
         return -1;
       }
 
       // Feed the peeked byte back through the TLS client
-      tls->feedData((uint8_t)peeked);
+      if (peeked >= 0) tls->feedData((uint8_t)peeked);
 
       _clients[slot].client = tls;
       _clients[slot].active = true;
@@ -522,6 +529,7 @@ int MqttBridge::acceptClient() {
     }
     c->setNoDelay(true);
     Serial.printf("MQTT: plain client from %s\n", c->remoteIP().toString().c_str());
+    logAdd('I', "MQTT plain client from %s", c->remoteIP().toString().c_str());
 
     _clients[slot].client = c;
     _clients[slot].active = true;
@@ -539,6 +547,9 @@ void MqttBridge::disconnectClient(int idx) {
   if (_clients[idx].client) {
     if (_clients[idx].isTls) {
       TlsWiFiClient *tls = static_cast<TlsWiFiClient *>(_clients[idx].client);
+      if (!tls->handshakeDone()) {
+        logAdd('W', "MQTT TLS client %d closed before handshake", idx);
+      }
       tls->stop();
       delete tls;
     } else {
@@ -604,6 +615,7 @@ void MqttBridge::handleClient(int idx) {
         }
         Serial.printf("MQTT: CONNECT '%s' proto=%s level=%u keepalive=%u\n",
                       clientId.c_str(), protoName.c_str(), level, keepalive);
+        logAdd('I', "MQTT CONNECT '%s' (client %d)", clientId.c_str(), idx);
       }
       delete[] connBuf;
 
@@ -658,6 +670,7 @@ void MqttBridge::handleClient(int idx) {
         excess--;
       }
 
+      logAdd('I', "MQTT PUB %s (%u B)", topic, (unsigned)payloadLen);
       // Fake printer responses when no real printer is connected.
       if (!_pubsub.connected()) {
         int tlen = strlen(topic);
@@ -764,6 +777,7 @@ void MqttBridge::handleClient(int idx) {
         }
         // Translate gateway serial to printer serial in the subscription topic
         String upTopic = upstreamTopicFor(subTopic, _cfg);
+        logAdd('I', "MQTT SUB %s (client %d)", subTopic.c_str(), idx);
         bool subOk = _pubsub.subscribe(upTopic.c_str(), subOpts & 0x03);
         if (_pubsub.connected() && !subOk) {
           Serial.printf("MQTT: upstream subscribe failed for '%s'\n", upTopic.c_str());

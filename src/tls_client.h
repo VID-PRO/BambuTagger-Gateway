@@ -60,6 +60,7 @@ private:
   int _hsRetries = 0;
   unsigned long _hsStart = 0;
   int _hsState = 0;
+  int _lastLoggedState = -1;
   uint8_t _feedBuf[64];
   uint8_t _feedLen = 0;
   char _label[8] = "T";

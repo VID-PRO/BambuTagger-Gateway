@@ -6,6 +6,7 @@
 #include <mbedtls/platform.h>
 #include <lwip/sockets.h>
 #include <errno.h>
+#include "logbuf.h"
 
 #define TAG "TLS"
 
@@ -121,6 +122,7 @@ bool TlsWiFiClient::beginDer(WiFiClient *tcp, const uint8_t *certDer, size_t cer
   _hsRetries = 0;
   _hsStart = 0;
   _hsState = 0;
+  _lastLoggedState = -1;
   _ok = false;
   _sslReady = false;
 
@@ -142,6 +144,7 @@ int TlsWiFiClient::continueHandshake() {
   // 30-second total timeout for entire handshake
   if (millis() - _hsStart > 30000) {
     Serial.printf("TLS: handshake timed out\n");
+    logAdd('W', "TLS[%s] hs timeout state=%d retries=%d", _label, (int)_ssl.state, _hsRetries);
     _ok = false;
     return -1;
   }
@@ -158,6 +161,10 @@ int TlsWiFiClient::continueHandshake() {
   }
   if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) {
     _hsState = _ssl.state;
+    if ((int)_ssl.state != _lastLoggedState) {
+      _lastLoggedState = (int)_ssl.state;
+      logAdd('I', "TLS[%s] hs state=%d r=%d", _label, _hsState, _hsRetries);
+    }
     return 0;
   }
   _hsState = _ssl.state;
@@ -167,6 +174,7 @@ int TlsWiFiClient::continueHandshake() {
   int alertLvl = _ssl.in_msg[0], alertDesc = _ssl.in_msg[1];
   Serial.printf("TLS[%s]: handshake error: -0x%x (%s) state=%d alert=%d/%d cs=%04x\n",
                 _label, -r, errbuf, _hsState, alertLvl, alertDesc, cs);
+  logAdd('W', "TLS[%s] hs err -0x%x alert=%d/%d", _label, -r, alertLvl, alertDesc);
   _ok = false;
   return -1;
 }
