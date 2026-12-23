@@ -92,6 +92,15 @@ Open Bambu Studio -> **Prepare** tab -> click the printer icon -> **Add Printer*
 - **Access Code**: your printer's access code
 - **Serial**: use the discovered gateway serial, or your existing printer serial - the bridge accepts both in `device/<serial>/...` topics
 
+Bambu Studio verifies the TLS certificate of LAN printers against its bundled
+`resources/cert/printer.cer`. The gateway presents its own generated Bambu-style
+certificate chain, so import the gateway CA (`http://<gateway>/ca.pem`) once:
+
+- **Windows**: open the gateway web UI -> **Anleitung** -> *Zertifikat* -> **Windows-Skript herunterladen (.cmd)**, double-click the downloaded file and confirm the UAC prompt. Alternatively run `powershell -ExecutionPolicy Bypass -File .\tools\trust-gateway.ps1 -GatewayIp <gateway-ip>` from an elevated PowerShell (add `-AllSlicers` for OrcaSlicer only in the repo script; the web download updates both automatically).
+- **macOS**: `./tools/trust-gateway.sh <gateway-ip>`
+
+Restart Bambu Studio afterwards so it reloads `printer.cer`.
+
 The gateway multiplexes all clients over **one** upstream MQTT/TLS connection to the printer. Downstream clients can use port **8883** (TLS terminated by the gateway with a generated Bambu-style certificate) or port **1883** (plain MQTT for local tools). See `http://<gateway>/ca.pem` for the gateway CA certificate.
 > [!TIP]
 > For detailed steps, open the **Guide** page in the web UI.
@@ -269,7 +278,7 @@ Changing the EEPROM layout (magic number) clears saved settings; re-enter them v
 | Übersicht | `#/` | Live status, connected MQTT/camera/FTPS clients, service ports and connection data with copy buttons |
 | Drucker | `#/printer` | Printer host (IP/hostname validation), access code, serial number, model dropdown (P1S, P1P, P2S, X1C, X1E, A1, A1 Mini, A2L), configurable discovery name (default `BambuTagger`) |
 | Netzwerk | `#/network` | WLAN scan, station SSID/password (empty = hotspot only), network hostname (default `bambutagger-gateway`) |
-| Anleitung | `#/guide` | Step-by-step Bambu Studio / OrcaSlicer setup, connection parameters, troubleshooting, LED color/pattern reference and brightness slider |
+| Anleitung | `#/guide` | Step-by-step Bambu Studio / OrcaSlicer setup, certificate installer download, connection parameters, troubleshooting, LED color/pattern reference and brightness slider |
 | Firmware | `#/firmware` | GitHub release check + one-click update, manual OTA `.bin` upload, system log, reboot, factory reset |
 
 The sidebar also offers **Gerät verbinden** to point the hosted/demo UI at a
@@ -291,6 +300,9 @@ gateway on the network, and `?demo=1` forces the browser demo mode.
 | `POST /api/ota` | Manual firmware upload (multipart field `firmware`) |
 | `GET /api/logs` | System log ring buffer (80 lines) |
 | `POST /api/system/reboot` / `POST /api/system/reset` | Reboot / factory reset (`{ "confirm": "RESET" }`) |
+| `GET /ca.pem` | Gateway CA certificate (PEM) |
+| `GET /trust-gateway.cmd` | Windows helper (batch launcher) that installs the gateway CA into Bambu Studio/OrcaSlicer `printer.cer` with UAC elevation |
+| `GET /trust-gateway.ps1` | PowerShell version of the certificate installer (gateway IP pre-filled) |
 
 Old HTML routes (`/setup`, `/config/settings`, `/config/wifi`, `/config/ota`) redirect to the new SPA routes.
 
@@ -460,8 +472,13 @@ Bambu X.509 OIDs), stores it in NVS (`mqttg40`) and reuses it across reboots
 (including after the station IP changes - the certificate carries the IP at
 generation time). The CA PEM is available at `http://<gateway>/ca.pem`.
 
-Clients that accept the printer-style self-signed certificate (Bambu Studio LAN
-mode, BambuTagger-Knomi/Status) connect without importing anything. The
+Bambu Studio and OrcaSlicer verify the printer TLS certificate against their
+trust store (`resources/cert/printer.cer` in the installation directory). Add
+the gateway CA from `http://<gateway>/ca.pem` once using
+`tools/trust-gateway.ps1` (Windows) or `tools/trust-gateway.sh` (macOS/Qt
+style paths), then restart the slicer. Without this step the slicer reports
+`Connect ... failed! [SN:<gateway-serial>, code=-1]`. BambuTagger-Knomi and
+Status do not verify the certificate and connect without importing anything. The
 gateway's own upstream connection to the printer uses `setInsecure()` because
 LAN printers present a BBL-signed certificate that is not in the ESP32 trust
 store.
@@ -486,7 +503,7 @@ the printer.
 | FTPS not working | Ensure the printer exposes FTPS on port 990 and the access code is valid. The gateway terminates client TLS and proxies control + PASV data on port 990; only one control session is supported at a time and MQTT listeners pause briefly during a data transfer. If the printer link is unreachable or heap is critically low, retry after checking the logs |
 | `DNS Failed for ...` in serial | ESP32-S3 doesn't resolve `.local` mDNS names via normal DNS - the gateway handles this via `MDNS.queryHost()` when the configured printer host ends in `.local` |
 | Status LED dark / wrong color | Check `GATEWAY_LED_PIN` matches the board's onboard WS2812 (default GPIO48) and brightness is > 0 % in the web UI (Anleitung -> Helligkeit der Status-LED). White fast blink = OTA, blue breathing = hotspot/setup, amber slow = WiFi connecting, cyan = no printer configured, blue fast = MQTT connecting, violet slow = printer unreachable/fake mode, green = all good |
-| Bambu Studio can't connect | Point LAN mode at the gateway's IP on port 8883 with the printer access code. The gateway is announced via SSDP/mDNS and terminates TLS with its generated certificate; set the printer model/serial on the Printer page first. Check the Guide page LED reference and that the gateway upstream is green |
+| Bambu Studio can't connect | Point LAN mode at the gateway's IP on port 8883 with the printer access code. First import the gateway CA from `http://<gateway>/ca.pem` into the slicer's `resources/cert/printer.cer` (`tools\trust-gateway.ps1 -GatewayIp <ip>` on Windows as Administrator, `-AllSlicers` for OrcaSlicer) and restart Bambu Studio - otherwise Studio fails with `code=-1`. Set the printer model/serial on the Printer page first, and check that the gateway upstream is green |
 
 ---
 

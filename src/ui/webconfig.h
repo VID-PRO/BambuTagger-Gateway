@@ -853,6 +853,122 @@ static void handleCaPem() {
   _server.send(200, "application/x-pem-file", mqtt.getTlsCert());
 }
 
+// Portable Windows installer for the gateway CA. The template is filled with
+// the current gateway IP at download time so the user only has to run it.
+static const char TRUST_PS1_TEMPLATE[] = R"PS1(param(
+    [string]$GatewayIp = "__GATEWAY_IP__",
+    [switch]$NoElevate
+)
+$ErrorActionPreference = 'Stop'
+
+function Test-Admin {
+    $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $p = [Security.Principal.WindowsPrincipal]$id
+    return $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+if (-not (Test-Admin) -and -not $NoElevate) {
+    Write-Host 'Administratorrechte erforderlich - UAC-Abfrage oeffnen...'
+    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-GatewayIp', $GatewayIp, '-NoElevate')
+    try {
+        $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $argList -PassThru -Wait
+        exit $p.ExitCode
+    } catch {
+        Write-Host 'UAC wurde abgebrochen.'
+        exit 1
+    }
+}
+
+$url = "http://$GatewayIp/ca.pem"
+Write-Host "Lade Gateway-Zertifikat von $url ..."
+$resp = Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 8
+$ca = if ($resp.Content -is [byte[]]) { [Text.Encoding]::ASCII.GetString($resp.Content) } else { [string]$resp.Content }
+$ca = $ca.Trim()
+if ($ca -notmatch '^-----BEGIN CERTIFICATE-----' -or $ca -notmatch '-----END CERTIFICATE-----$') {
+    throw 'Ungueltige Zertifikatsantwort vom Gateway.'
+}
+$body = (($ca -split "`r?`n") | Where-Object { $_ -and $_ -notmatch '^-----' }) -join ''
+$caCrlf = $ca -replace "`r?`n", "`r`n"
+
+$dirs = @()
+if ($env:ProgramFiles) { $dirs += $env:ProgramFiles }
+if (${env:ProgramFiles(x86)}) { $dirs += ${env:ProgramFiles(x86)} }
+if ($env:LOCALAPPDATA) { $dirs += $env:LOCALAPPDATA }
+$found = @()
+foreach ($root in ($dirs | Select-Object -Unique)) {
+    $p = Join-Path $root 'Bambu Studio\resources\cert\printer.cer'
+    if (Test-Path -LiteralPath $p) { $found += $p }
+    $o = Join-Path $root 'OrcaSlicer\resources\cert\printer.cer'
+    if (Test-Path -LiteralPath $o) { $found += $o }
+}
+$found = $found | Select-Object -Unique
+if (-not $found -or $found.Count -eq 0) {
+    throw 'Bambu Studio oder OrcaSlicer wurde nicht gefunden.'
+}
+
+$changed = 0
+foreach ($cer in $found) {
+    $existing = [IO.File]::ReadAllText($cer)
+    $compact = $existing -replace "`r?`n", ''
+    if ($compact.Contains($body)) {
+        Write-Host "Zertifikat bereits vorhanden: $cer"
+        continue
+    }
+    $bak = "$cer.before-gateway-" + (Get-Date -Format 'yyyyMMdd-HHmmss')
+    Copy-Item -LiteralPath $cer -Destination $bak -Force
+    $updated = $existing.TrimEnd() + "`r`n" + $caCrlf + "`r`n"
+    [IO.File]::WriteAllText($cer, $updated, (New-Object System.Text.ASCIIEncoding))
+    Write-Host "Zertifikat installiert: $cer"
+    Write-Host "Backup: $bak"
+    $changed++
+}
+if ($changed -gt 0) {
+    Write-Host ''
+    Write-Host 'Fertig. Bitte Bambu Studio / OrcaSlicer vollstaendig neu starten.'
+} else {
+    Write-Host ''
+    Write-Host 'Keine Aenderung noetig - Zertifikat ist bereits vertrauenswuerdig.'
+}
+)PS1";
+
+static const char TRUST_CMD_TEMPLATE[] = R"CMD(@echo off
+setlocal
+net session >nul 2>&1
+if not "%errorlevel%"=="0" (
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
+  exit /b
+)
+set "GW=__GATEWAY_IP__"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { $tmp=Join-Path $env:TEMP 'trust-gateway.ps1'; Invoke-WebRequest -UseBasicParsing ('http://%GW%/trust-gateway.ps1') -OutFile $tmp; & $tmp -GatewayIp '%GW%' -NoElevate; exit $LASTEXITCODE } catch { Write-Host ('Fehler: ' + $_.Exception.Message); exit 1 }"
+set "RC=%errorlevel%"
+echo.
+if "%RC%"=="0" (echo Fertig. Bitte Bambu Studio / OrcaSlicer neu starten.) else (echo Installation fehlgeschlagen oder abgebrochen.)
+echo.
+pause
+)CMD";
+
+static String gatewayIpString() {
+  return WiFi.isConnected() ? WiFi.localIP().toString() : WiFi.softAPIP().toString();
+}
+
+static void sendScriptDownload(const char *templateText, const char *filename, const char *contentType) {
+  String body = templateText;
+  body.replace("__GATEWAY_IP__", gatewayIpString());
+  body.replace("\r", "");
+  body.replace("\n", "\r\n");
+  _server.sendHeader("Content-Disposition", String("attachment; filename=\"") + filename + "\"");
+  _server.sendHeader("Cache-Control", "no-store");
+  _server.send(200, contentType, body);
+}
+
+static void handleTrustPs1() {
+  sendScriptDownload(TRUST_PS1_TEMPLATE, "trust-gateway.ps1", "application/octet-stream");
+}
+
+static void handleTrustCmd() {
+  sendScriptDownload(TRUST_CMD_TEMPLATE, "trust-gateway.cmd", "application/octet-stream");
+}
+
 // ── static assets / SPA fallback / captive portal ───────────────────────────
 
 static void serveAsset(const WebAsset *asset) {
@@ -943,6 +1059,8 @@ inline void webconfigBegin() {
   _server.on("/api/system/reboot", HTTP_POST, handleReboot);
   _server.on("/api/system/reset", HTTP_POST, handleReset);
   _server.on("/ca.pem", HTTP_GET, handleCaPem);
+  _server.on("/trust-gateway.ps1", HTTP_GET, handleTrustPs1);
+  _server.on("/trust-gateway.cmd", HTTP_GET, handleTrustCmd);
 
   // Old HTML routes → new SPA hash routes (bookmarks keep working).
   _server.on("/setup", HTTP_GET, []() {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowRight, Check, CircleAlert, Copy, Info, Monitor, Printer, Router, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Check, CircleAlert, Copy, Download, Info, Monitor, Printer, Router, ShieldCheck } from 'lucide-react';
 import { PageHeader, PageLoading } from '../components/PageHeader';
 import { Badge, Button, Callout, Card, Slider } from '../components/ui';
 import { useGateway } from '../lib/store';
@@ -139,7 +139,7 @@ export function GuidePage() {
       title: 'Drucker in Bambu Studio hinzufügen',
       body: (
         <>
-          Öffne Bambu Studio → <strong>Vorbereiten</strong> → Drucker-Symbol → <strong>Drucker hinzufügen</strong>. Das Gateway wird per SSDP/mDNS als Bambu-Drucker erkannt. Alternativ wählst du dein Modell, aktivierst den <strong>LAN-Modus</strong> und trägst als IP die Gateway-Adresse (<code>{addr}</code>) sowie den Zugangscode deines Druckers ein. Als Seriennummer funktionieren sowohl die Gateway- als auch die Drucker-Seriennummer.
+          Öffne Bambu Studio → <strong>Vorbereiten</strong> → Drucker-Symbol → <strong>Drucker hinzufügen</strong>. Das Gateway wird per SSDP/mDNS als Bambu-Drucker erkannt. Alternativ wählst du dein Modell, aktivierst den <strong>LAN-Modus</strong> und trägst als IP die Gateway-Adresse (<code>{addr}</code>) sowie den Zugangscode deines Druckers ein. Als Seriennummer funktionieren sowohl die Gateway- als auch die Drucker-Seriennummer. Falls Studio die Verbindung mit <code>code=-1</code> abbricht, führe zuerst das <strong>Zertifikat-Skript</strong> rechts aus und starte Bambu Studio neu.
         </>
       ),
     },
@@ -245,6 +245,35 @@ export function GuidePage() {
         </Card>
 
         <div className="stack-col">
+          <Card
+            eyebrow="ZERTIFIKAT"
+            title="Gateway-Vertrauen automatisch einrichten"
+            subtitle="Bambu Studio prüft das TLS-Zertifikat des Gateways."
+            action={
+              <Badge tone="accent">
+                <Download size={12} /> Download
+              </Badge>
+            }
+          >
+            <p className="card-text">
+              Das Windows-Skript lädt die Gateway-CA von <code>http://{addr}/ca.pem</code> und trägt sie automatisch in
+              Bambu Studio und OrcaSlicer ein. Vorhandene <code>printer.cer</code>-Dateien werden vorher gesichert.
+            </p>
+            <div className="hero-actions">
+              <a className="btn btn-primary btn-md" href="/trust-gateway.cmd" download="trust-gateway.cmd">
+                <Download size={16} />
+                <span>Windows-Skript herunterladen (.cmd)</span>
+              </a>
+              <a className="inline-link" href="/trust-gateway.ps1" download="trust-gateway.ps1">
+                PowerShell-Skript (.ps1) <ArrowRight size={13} />
+              </a>
+            </div>
+            <p className="muted small" style={{ marginTop: 10 }}>
+              Heruntergeladene <code>.cmd</code>-Datei per Doppelklick starten und die UAC-Abfrage bestätigen. Danach
+              Bambu Studio bzw. OrcaSlicer vollständig neu starten und erneut mit dem Gateway verbinden.
+            </p>
+          </Card>
+
           <Card eyebrow="HINWEIS" title="TLS, Discovery & Topics" action={<Badge tone="accent">Gateway-Zertifikat</Badge>}>
             <p className="card-text">
               Port <strong>8883</strong> terminiert TLS direkt im Gateway mit einer beim ersten Start erzeugten, Bambu-ähnlichen Zertifikatskette (CA unter <code>/ca.pem</code>). Port <strong>1883</strong> ist unverschlüsselt für lokale Tools. Das Gateway meldet sich per SSDP und mDNS als Bambu-Drucker an; in MQTT-Topics (<code>device/&lt;SN&gt;/report</code>) werden sowohl Gateway- als auch Drucker-Seriennummer akzeptiert.
@@ -260,6 +289,7 @@ export function GuidePage() {
               <li><CircleAlert size={14} /> <span><strong>Gleiches Netzwerk?</strong> Gateway und Drucker müssen im selben 2,4-GHz-WLAN sein.</span></li>
               <li><CircleAlert size={14} /> <span><strong>Daten korrekt?</strong> Seriennummer und Zugangscode mit den Angaben am Drucker abgleichen.</span></li>
               <li><CircleAlert size={14} /> <span><strong>Falsche IP?</strong> Im Bambu Studio als IP die Gateway-Adresse <code>{addr}</code> eintragen – nicht die des Druckers.</span></li>
+              <li><CircleAlert size={14} /> <span><strong>Fehler code=-1?</strong> Das Gateway-Zertifikat muss einmal in Bambu Studio eingetragen sein – dafür das Zertifikat-Skript herunterladen, ausführen und Studio neu starten.</span></li>
               <li><Check size={14} /> <span><strong>Zugangscode:</strong> Immer den Code des Druckers verwenden; das Gateway speichert ihn nur lokal.</span></li>
             </ul>
           </Card>
