@@ -267,26 +267,11 @@ int TlsWiFiClient::read(uint8_t *buf, size_t size) {
       if (r >= 0) {
         total += r;
         if (r == 0) _ok = false;  // clean TLS EOF
-      } else if (r == MBEDTLS_ERR_SSL_WANT_READ) {
-      // Retry only if mbedTLS has buffered record data or TCP has raw data.
-      // If neither has data, no point retrying — nothing will arrive.
-      bool gotData = false;
-      int maxRetry = (_ssl.in_left > 0 || (_tcp && _tcp->available() > 0)) ? 10 : 0;
-      for (int retry = 0; retry < maxRetry; retry++) {
-        delay(5);
-        r = mbedtls_ssl_read(&_ssl, buf, size);
-        if (r >= 0) { total += r; gotData = true; break; }
-        if (r != MBEDTLS_ERR_SSL_WANT_READ) {
-          char errbuf[128];
-          mbedtls_strerror(r, errbuf, sizeof(errbuf));
-          Serial.printf("TLS: ssl_read error (not WANT_READ): -0x%x (%s)\n", -r, errbuf);
-          break;
-        }
-      }
-      if (!gotData) {
+      } else if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) {
+        // Never block or delay the cooperative main loop here. Callers poll
+        // again on their next iteration or use their own read loops/timeouts.
         return total > 0 ? (int)total : -1;
-      }
-    } else if (r == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
+      } else if (r == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
       _ok = false;
       return total > 0 ? (int)total : -1;
     } else {

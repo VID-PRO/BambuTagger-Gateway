@@ -18,10 +18,10 @@
 #include "ui/webconfig.h"
 #include "mqtt_bridge.h"
 #include "ftps_proxy.h"
-#include "tcp_proxy.h"
+#include "camera_hub.h"
 
 MqttBridge mqtt;
-TcpProxy camProxy("camera", CAM_LOCAL_PORT, PRINTER_HOST_DFLT, CAM_PRINTER_PORT, MAX_TCP_CLIENTS);
+CameraHub camProxy;
 FtpsProxy ftpsProxy;
 
 static void ftpsPausePlainServer() { mqtt.pausePlainServer(); }
@@ -418,7 +418,9 @@ void setup() {
 
   // apply runtime config to all bridges
   mqtt.begin(cfg);
-  camProxy.setRemote(cfg->printerHost, CAM_PRINTER_PORT);
+  camProxy.begin(mqtt.getCertDer(), mqtt.getCertLen(),
+                 mqtt.getKeyDer(), mqtt.getKeyLen(),
+                 cfg->printerHost, cfg->printerCode);
   ftpsProxy.setPauseCallbacks(ftpsPausePlainServer, ftpsResumePlainServer);
   ftpsProxy.begin(mqtt.getCertDer(), mqtt.getCertLen(),
                   mqtt.getKeyDer(), mqtt.getKeyLen(), cfg->printerHost);
@@ -429,7 +431,6 @@ void setup() {
   Serial.print("  Serial: ");
   Serial.println(cfg->printerSerial);
 
-  camProxy.begin();
   // ftpsProxy is initialized above (TLS-aware proxy on port 990)
   Serial.printf("MQTT TLS server on port %d\n", MQTT_PRINTER_PORT);
 

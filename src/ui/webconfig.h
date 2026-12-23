@@ -14,11 +14,11 @@
 #include "../ftps_proxy.h"
 #include "../logbuf.h"
 #include "../mqtt_bridge.h"
-#include "../tcp_proxy.h"
+#include "../camera_hub.h"
 #include "../web_assets.h"
 
 extern MqttBridge mqtt;
-extern TcpProxy camProxy;
+extern CameraHub camProxy;
 extern FtpsProxy ftpsProxy;
 extern char _displayName[];
 
