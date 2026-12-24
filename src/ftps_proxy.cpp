@@ -225,7 +225,10 @@ struct FtpsProxy::ControlSession {
   TlsWiFiClient *cli = nullptr;
   FtpsTlsClient *up = nullptr;
   IPAddress cliIp;
+  uint16_t cliPort = 0;
   IPAddress localIp;
+  unsigned long startedMs = 0;
+  unsigned long lastActivity = 0;
   mbedtls_ssl_session upSession;
   bool hasSession = false;
   char lineBuf[768];
@@ -242,7 +245,10 @@ struct FtpsProxy::ControlSession {
 struct FtpsProxy::DataSession {
   TlsWiFiClient *cli = nullptr;
   FtpsTlsClient *up = nullptr;
+  IPAddress cliIp;
+  uint16_t cliPort = 0;
   unsigned long startedMs = 0;
+  unsigned long lastActivity = 0;
 };
 
 FtpsProxy::FtpsProxy()
@@ -286,6 +292,32 @@ int FtpsProxy::activeClients() const {
   return n;
 }
 
+int FtpsProxy::getClients(GatewayClientSnapshot *out, int max) const {
+  if (!out || max <= 0) return 0;
+  int n = 0;
+  if (_ctrl && n < max) {
+    GatewayClientSnapshot &g = out[n++];
+    snprintf(g.ip, sizeof(g.ip), "%s", _ctrl->cliIp.toString().c_str());
+    g.port = _ctrl->cliPort;
+    g.tls = true;
+    snprintf(g.name, sizeof(g.name), "Control");
+    g.connectedAt = _ctrl->startedMs;
+    g.lastActivity = _ctrl->lastActivity;
+    g.subs = 0;
+  }
+  if (_data && n < max) {
+    GatewayClientSnapshot &g = out[n++];
+    snprintf(g.ip, sizeof(g.ip), "%s", _data->cliIp.toString().c_str());
+    g.port = _data->cliPort;
+    g.tls = true;
+    snprintf(g.name, sizeof(g.name), "Data");
+    g.connectedAt = _data->startedMs;
+    g.lastActivity = _data->lastActivity;
+    g.subs = 0;
+  }
+  return n;
+}
+
 bool FtpsProxy::connectUpstreamHost(char *out, size_t outLen) {
   if (_printerHost[0] == '\0') return false;
   strlcpy(out, _printerHost, outLen);
@@ -311,6 +343,7 @@ void FtpsProxy::handleAccept() {
   if (!raw.connected()) { raw.stop(); return; }
 
   IPAddress remote = raw.remoteIP();
+  uint16_t remotePort = raw.remotePort();
   IPAddress local = raw.localIP();
   bool isData = false;
   if (_ctrl && _ctrl->waitingData && !_data && remote == _ctrl->cliIp) {
@@ -344,13 +377,19 @@ void FtpsProxy::handleAccept() {
   if (isData) {
     _data = new DataSession();
     _data->cli = tls;
+    _data->cliIp = remote;
+    _data->cliPort = remotePort;
     _data->startedMs = millis();
+    _data->lastActivity = _data->startedMs;
     Serial.printf("FTPS: data connection from %s\n", remote.toString().c_str());
   } else {
     _ctrl = new ControlSession();
     _ctrl->cli = tls;
     _ctrl->cliIp = remote;
+    _ctrl->cliPort = remotePort;
     _ctrl->localIp = (local != IPAddress(0, 0, 0, 0)) ? local : WiFi.localIP();
+    _ctrl->startedMs = millis();
+    _ctrl->lastActivity = _ctrl->startedMs;
     Serial.printf("FTPS: control connection from %s\n", remote.toString().c_str());
   }
 }
@@ -642,6 +681,7 @@ void FtpsProxy::begin(const uint8_t *, size_t, const uint8_t *, size_t, const ch
 void FtpsProxy::setPauseCallbacks(void (*)(), void (*)()) {}
 void FtpsProxy::loop() {}
 int FtpsProxy::activeClients() const { return 0; }
+int FtpsProxy::getClients(GatewayClientSnapshot *, int) const { return 0; }
 void FtpsProxy::pausePlain() {}
 void FtpsProxy::resumePlain() {}
 bool FtpsProxy::connectUpstreamHost(char *, size_t) { return false; }

@@ -9,6 +9,7 @@
 #endif
 #include <PubSubClient.h>
 #include "config.h"
+#include "client_list.h"
 #ifdef ESP32
 #include "certgen.h"
 #include "tls_client.h"
@@ -27,6 +28,9 @@ struct MqttClientCtx {
   uint16_t lastPid;
   bool active;
   bool isTls;        // client is TlsWiFiClient with pending/ongoing TLS
+  IPAddress remoteIp;
+  uint16_t remotePort;
+  unsigned long connectedAt;
   unsigned long lastActivity;
 };
 
@@ -46,6 +50,8 @@ public:
   void resumePlainServer();
   MqttStatus getStatus();
   int activeClients() const;
+  // Copies snapshots of the currently connected downstream clients.
+  int getClients(GatewayClientSnapshot *out, int max) const;
   unsigned long forwardedMessages() const { return _forwarded; }
 
   // TLS certificate PEM (for web UI download)

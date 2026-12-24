@@ -2,7 +2,17 @@ import { ArrowRight, Camera, Check, Copy, FileUp, Radio, Server } from 'lucide-r
 import { PageHeader, PageLoading } from '../components/PageHeader';
 import { Badge, Button, Callout, Card, MetaRow } from '../components/ui';
 import { formatBytes, formatUptime } from '../lib/format';
+import type { GatewayClient } from '../lib/types';
 import { useGateway } from '../lib/store';
+
+function formatClientAge(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  if (s < 60) return `${s} Sek`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} Min`;
+  const h = Math.floor(m / 60);
+  return `${h} Std ${m % 60} Min`;
+}
 
 function StatTile({
   label,
@@ -84,6 +94,19 @@ export function OverviewPage() {
     },
   ];
 
+  const clientLists = g.clients ?? { mqtt: [], cam: [], ftps: [] };
+  const clientGroups: {
+    key: string;
+    title: string;
+    max: number;
+    icon: React.ReactNode;
+    list: GatewayClient[];
+  }[] = [
+    { key: 'mqtt', title: 'MQTT', max: g.maxMqttClients, icon: <Radio size={16} />, list: clientLists.mqtt ?? [] },
+    { key: 'cam', title: 'Kamera', max: g.maxTcpClients, icon: <Camera size={16} />, list: clientLists.cam ?? [] },
+    { key: 'ftps', title: 'FTPS', max: g.maxTcpClients, icon: <FileUp size={16} />, list: clientLists.ftps ?? [] },
+  ];
+
   return (
     <>
       <PageHeader
@@ -163,9 +186,52 @@ export function OverviewPage() {
           sub={`von ${formatBytes(m.heapTotal)}`}
           tone={m.heapFree < 40000 ? 'warning' : undefined}
         />
-        <StatTile label="WLAN-Signal" value={n.staConnected ? `${n.rssi} dBm` : '—'} sub={n.staConnected ? n.ssid : 'Kein Heim-WLAN'} />
-        <StatTile label="Adresse" value={<span className="mono stat-mono">{addr || '—'}</span>} sub={n.staConnected ? 'Heimnetzwerk (STA)' : n.apActive ? 'Hotspot (AP)' : 'Offline'} />
+        <StatTile label="WLAN-Signal" value={n.staConnected ? `${n.rssi} dBm` : '–'} sub={n.staConnected ? n.ssid : 'Kein Heim-WLAN'} />
+        <StatTile label="Adresse" value={<span className="mono stat-mono">{addr || '–'}</span>} sub={n.staConnected ? 'Heimnetzwerk (STA)' : n.apActive ? 'Hotspot (AP)' : 'Offline'} />
       </div>
+
+      <Card
+        eyebrow="VERBUNDENE CLIENTS"
+        title="Aktive Clients pro Dienst"
+        subtitle="Wer gerade mit MQTT, Kamera oder FTPS verbunden ist – inklusive IP, Protokoll und Verbindungsdauer."
+      >
+        <div className="client-grid">
+          {clientGroups.map((group) => (
+            <div key={group.key} className="client-panel">
+              <div className="client-panel-head">
+                <span className="client-panel-title">
+                  <span className="client-panel-icon">{group.icon}</span>
+                  <span>{group.title}</span>
+                </span>
+                <Badge tone={group.list.length > 0 ? 'accent' : 'muted'} dot>
+                  {group.list.length} / {group.max}
+                </Badge>
+              </div>
+              {group.list.length === 0 ? (
+                <div className="client-empty">Keine Clients verbunden</div>
+              ) : (
+                <ul className="client-list">
+                  {group.list.map((c, idx) => (
+                    <li className="client-row" key={`${c.ip}-${c.port}-${idx}`}>
+                      <div className="client-address">
+                        {c.ip}
+                        {c.port ? `:${c.port}` : ''}
+                      </div>
+                      {c.hostname && <div className="client-hostname">{c.hostname}</div>}
+                      <div className="client-meta">
+                        <span className={`client-chip ${c.tls ? 'is-tls' : ''}`}>{c.tls ? 'TLS' : 'Plain'}</span>
+                        {c.name && <span className="client-chip client-name">{c.name}</span>}
+                        {c.subs !== undefined && <span className="client-chip">{c.subs} Subs</span>}
+                        <span className="client-age">seit {formatClientAge(c.connectedSec)}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ))}
+        </div>
+      </Card>
 
       <Card
         eyebrow="DIENSTE & PORTS"

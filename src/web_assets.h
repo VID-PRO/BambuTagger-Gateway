@@ -11,4 +11,4 @@ struct WebAsset {
 
 /** Finds an embedded asset by path (e.g. "/assets/app.js", "/"). Returns nullptr when unknown. */
 const WebAsset *webAssetFind(const char *path);
-#define WEB_BUILD_ID "858b1dc6364b"
+#define WEB_BUILD_ID "0a2ccb76e168"

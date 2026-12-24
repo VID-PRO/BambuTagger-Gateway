@@ -11,6 +11,8 @@
 #include <string.h>
 
 #include "../config.h"
+#include "../client_list.h"
+#include "../client_names.h"
 #include "../ftps_proxy.h"
 #include "../logbuf.h"
 #include "../mqtt_bridge.h"
@@ -326,6 +328,26 @@ static const char *printerLinkName() {
   }
 }
 
+static void fillClientArrayJson(JsonArray arr, const GatewayClientSnapshot *list,
+                                int count, bool withSubs) {
+  uint32_t now = millis();
+  for (int i = 0; i < count; i++) {
+    JsonObject c = arr.add<JsonObject>();
+    // Cast to const char* so ArduinoJson copies the stack buffers instead of
+    // linking to them as string-literals (the array overload marks them static).
+    c["ip"] = static_cast<const char *>(list[i].ip);
+    c["port"] = list[i].port;
+    c["tls"] = list[i].tls;
+    if (list[i].name[0] != '\0') c["name"] = static_cast<const char *>(list[i].name);
+    char host[80] = {};
+    clientNames.lookup(list[i].ip, host, sizeof(host));
+    if (host[0] != '\0') c["hostname"] = static_cast<const char *>(host);
+    c["connectedSec"] = (now >= list[i].connectedAt)
+                        ? (uint32_t)((now - list[i].connectedAt) / 1000UL) : 0;
+    if (withSubs) c["subs"] = list[i].subs;
+  }
+}
+
 static void fillStatusJson(JsonDocument &doc) {
   JsonObject root = doc.to<JsonObject>();
   JsonObject meta = root["meta"].to<JsonObject>();
@@ -361,6 +383,23 @@ static void fillStatusJson(JsonDocument &doc) {
   gw["ftpsClients"] = ftpsProxy.activeClients();
   gw["maxMqttClients"] = MAX_MQTT_CLIENTS;
   gw["maxTcpClients"] = MAX_TCP_CLIENTS;
+
+  JsonObject clients = gw["clients"].to<JsonObject>();
+  {
+    GatewayClientSnapshot list[MAX_MQTT_CLIENTS];
+    int n = mqtt.getClients(list, MAX_MQTT_CLIENTS);
+    fillClientArrayJson(clients["mqtt"].to<JsonArray>(), list, n, true);
+  }
+  {
+    GatewayClientSnapshot list[MAX_TCP_CLIENTS];
+    int n = camProxy.getClients(list, MAX_TCP_CLIENTS);
+    fillClientArrayJson(clients["cam"].to<JsonArray>(), list, n, false);
+  }
+  {
+    GatewayClientSnapshot list[MAX_TCP_CLIENTS];
+    int n = ftpsProxy.getClients(list, MAX_TCP_CLIENTS);
+    fillClientArrayJson(clients["ftps"].to<JsonArray>(), list, n, false);
+  }
 
   JsonObject ota = root["ota"].to<JsonObject>();
   ota["active"] = _otaUp.active;

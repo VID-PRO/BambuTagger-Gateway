@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <stdint.h>
 #include <stddef.h>
+#include "client_list.h"
 
 // Protocol-aware camera hub for port 6000.
 //
@@ -24,6 +25,8 @@ public:
              const char *printerHost, const char *printerCode);
   void loop();
   int activeClients() const;
+  // Copies snapshots of the currently connected local camera clients.
+  int getClients(GatewayClientSnapshot *out, int max) const;
 
 private:
   Impl *_impl;

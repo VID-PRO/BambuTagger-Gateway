@@ -19,6 +19,7 @@
 #include "mqtt_bridge.h"
 #include "ftps_proxy.h"
 #include "camera_hub.h"
+#include "client_names.h"
 
 MqttBridge mqtt;
 CameraHub camProxy;
@@ -410,6 +411,7 @@ void setup() {
 
   // Now start TCP servers (lwIP is initialized by WiFi in either mode)
   webconfigBegin();
+  clientNames.begin();
   delay(1000);
 
   // Advertisement also works in AP-only mode; restarted on station connect.

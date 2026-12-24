@@ -360,6 +360,8 @@ struct HubClient {
   TlsWiFiClient *tls = nullptr;
   bool active = false;
   bool handshakeDone = false;
+  IPAddress remoteIp;
+  uint16_t remotePort = 0;
   unsigned long startedMs = 0;
   bool setupDone = false;
   uint8_t  hdr[16] = {};
@@ -469,6 +471,8 @@ void closeHubClient(CameraHub::Impl *im, int idx) {
   if (!c.active) return;
   c.active = false;
   c.handshakeDone = false;
+  c.remoteIp = IPAddress(0, 0, 0, 0);
+  c.remotePort = 0;
   c.haveHeader = false;
   c.hdrGot = 0;
   c.payloadGot = 0;
@@ -645,6 +649,24 @@ int CameraHub::activeClients() const {
   return n;
 }
 
+int CameraHub::getClients(GatewayClientSnapshot *out, int max) const {
+  if (!_impl || !out || max <= 0) return 0;
+  int n = 0;
+  for (int i = 0; i < HUB_MAX_CLIENTS && n < max; i++) {
+    HubClient &c = _impl->clients[i];
+    if (!c.active) continue;
+    GatewayClientSnapshot &g = out[n++];
+    snprintf(g.ip, sizeof(g.ip), "%s", c.remoteIp.toString().c_str());
+    g.port = c.remotePort;
+    g.tls = true;
+    g.name[0] = '\0';
+    g.connectedAt = c.startedMs;
+    g.lastActivity = c.startedMs;
+    g.subs = 0;
+  }
+  return n;
+}
+
 void CameraHub::loop() {
   Impl *im = _impl;
   if (!im || !im->started) return;
@@ -662,6 +684,8 @@ void CameraHub::loop() {
       continue;
     }
     raw.setNoDelay(true);
+    IPAddress remoteIp = raw.remoteIP();
+    uint16_t remotePort = raw.remotePort();
     WiFiClient *rawTcp = new WiFiClient(raw);
     TlsWiFiClient *tls = new TlsWiFiClient();
     if (!tls->beginDer(rawTcp, im->certDer, im->certLen, im->keyDer, im->keyLen)) {
@@ -676,6 +700,8 @@ void CameraHub::loop() {
     c.tls = tls;
     c.active = true;
     c.handshakeDone = false;
+    c.remoteIp = remoteIp;
+    c.remotePort = remotePort;
     c.startedMs = millis();
     c.setupDone = false;
     c.hdrGot = 0;
@@ -765,5 +791,6 @@ CameraHub::~CameraHub() {}
 void CameraHub::begin(const uint8_t *, size_t, const uint8_t *, size_t, const char *, const char *) {}
 void CameraHub::loop() {}
 int CameraHub::activeClients() const { return 0; }
+int CameraHub::getClients(GatewayClientSnapshot *, int) const { return 0; }
 
 #endif

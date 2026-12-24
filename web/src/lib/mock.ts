@@ -40,7 +40,7 @@ export class MockBackend implements Backend {
     releaseAvailable: true,
     mqttClients: 2,
     camClients: 1,
-    ftpsClients: 0,
+    ftpsClients: 1,
     mqttMessages: 1842,
   };
   private config: ConfigResponse = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
@@ -69,6 +69,19 @@ export class MockBackend implements Backend {
     await sleep(30);
     const uptimeSec = Math.floor((Date.now() - this.startedAt) / 1000) + 4312;
     const staUp = this.sim.wifiConnected;
+    const age = Math.floor((Date.now() - this.startedAt) / 1000);
+    const mqttList = [
+      { ip: '192.168.1.24', port: 51234, tls: true, name: 'BambuStudio-1.10', hostname: 'workstation.fritz.box', connectedSec: 154 + age, subs: 4 },
+      { ip: '192.168.1.31', port: 49812, tls: false, name: 'bambutagger-knomi', hostname: 'knomi.local', connectedSec: 47 + age, subs: 2 },
+    ].slice(0, this.sim.mqttClients);
+    const camList = [
+      { ip: '192.168.1.24', port: 52100, tls: true, name: 'Bambu Studio', hostname: 'workstation.fritz.box', connectedSec: 132 + age },
+      { ip: '192.168.1.31', port: 52240, tls: true, name: 'Knomi', hostname: 'knomi.local', connectedSec: 46 + age },
+    ].slice(0, this.sim.camClients);
+    const ftpsList = [
+      { ip: '192.168.1.40', port: 53421, tls: true, name: 'Control', hostname: 'spoolbuddy.local', connectedSec: 18 + age },
+      { ip: '192.168.1.40', port: 53422, tls: true, name: 'Data', hostname: 'spoolbuddy.local', connectedSec: 12 + age },
+    ].slice(0, this.sim.ftpsClients);
     return {
       meta: {
         name: 'BambuTagger-Gateway',
@@ -110,6 +123,7 @@ export class MockBackend implements Backend {
         ftpsClients: this.sim.ftpsClients,
         maxMqttClients: 10,
         maxTcpClients: 8,
+        clients: { mqtt: mqttList, cam: camList, ftps: ftpsList },
       },
       ota: { active: false, progress: 0, error: '' },
     };

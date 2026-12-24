@@ -29,6 +29,22 @@ export interface NetworkInfo {
 
 export type PrinterLink = 'connected' | 'connecting' | 'disconnected';
 
+export interface GatewayClient {
+  ip: string;
+  port: number;
+  tls: boolean;
+  name?: string;
+  hostname?: string;
+  connectedSec: number;
+  subs?: number;
+}
+
+export interface GatewayClientLists {
+  mqtt: GatewayClient[];
+  cam: GatewayClient[];
+  ftps: GatewayClient[];
+}
+
 export interface GatewayLive {
   printerLink: PrinterLink;
   printerConfigured: boolean;
@@ -42,6 +58,7 @@ export interface GatewayLive {
   ftpsClients: number;
   maxMqttClients: number;
   maxTcpClients: number;
+  clients?: GatewayClientLists;
 }
 
 export interface OtaInfo {

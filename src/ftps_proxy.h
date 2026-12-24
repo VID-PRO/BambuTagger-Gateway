@@ -4,6 +4,7 @@
 #include <WiFi.h>
 #include <stdint.h>
 #include "config.h"
+#include "client_list.h"
 
 // FTPS-aware proxy for port 990.
 //
@@ -27,6 +28,8 @@ public:
 
   // For the web UI status: number of active client-side sessions
   int activeClients() const;
+  // Copies snapshots of the active control/data sessions.
+  int getClients(GatewayClientSnapshot *out, int max) const;
 
 private:
   struct ControlSession;

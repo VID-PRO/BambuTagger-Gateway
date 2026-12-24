@@ -59,6 +59,9 @@ MqttBridge::MqttBridge()
     _clients[i].subCount = 0;
     _clients[i].lastPid = 0;
     _clients[i].lastActivity = 0;
+    _clients[i].remoteIp = IPAddress(0, 0, 0, 0);
+    _clients[i].remotePort = 0;
+    _clients[i].connectedAt = 0;
   }
 
   snprintf(reportTopic, sizeof(reportTopic), MQTT_REPORT_TOPIC, PRINTER_SERIAL_DFLT);
@@ -282,6 +285,23 @@ int MqttBridge::activeClients() const {
   return n;
 }
 
+int MqttBridge::getClients(GatewayClientSnapshot *out, int max) const {
+  if (!out || max <= 0) return 0;
+  int n = 0;
+  for (int i = 0; i < MAX_MQTT_CLIENTS && n < max; i++) {
+    if (!_clients[i].active) continue;
+    GatewayClientSnapshot &g = out[n++];
+    snprintf(g.ip, sizeof(g.ip), "%s", _clients[i].remoteIp.toString().c_str());
+    g.port = _clients[i].remotePort;
+    g.tls = _clients[i].isTls;
+    snprintf(g.name, sizeof(g.name), "%s", _clients[i].clientId.c_str());
+    g.connectedAt = _clients[i].connectedAt;
+    g.lastActivity = _clients[i].lastActivity;
+    g.subs = _clients[i].subCount;
+  }
+  return n;
+}
+
 MqttStatus MqttBridge::getStatus() {
   if (_upTcp && _pubsub.connected()) return MQTT_UP;
   // Printer is on LAN — unreachable when station WiFi is down
@@ -436,6 +456,8 @@ int MqttBridge::acceptClient() {
     WiFiClient raw = _tlsServer.accept();
     if (raw) {
       if (!raw.connected()) { raw.stop(); return -1; }
+      IPAddress remoteIp = raw.remoteIP();
+      uint16_t remotePort = raw.remotePort();
       int slot = -1;
       for (int i = 0; i < MAX_MQTT_CLIENTS; i++) {
         if (!_clients[i].active) { slot = i; break; }
@@ -497,7 +519,11 @@ int MqttBridge::acceptClient() {
       _clients[slot].isTls = true;
       _clients[slot].subCount = 0;
       _clients[slot].lastPid = 0;
-      _clients[slot].lastActivity = millis();
+      _clients[slot].remoteIp = remoteIp;
+      _clients[slot].remotePort = remotePort;
+      _clients[slot].connectedAt = millis();
+      _clients[slot].lastActivity = _clients[slot].connectedAt;
+      _clients[slot].clientId = "";
       char lbl[6];
       snprintf(lbl, sizeof(lbl), "T%d", slot);
       tls->setLabel(lbl);
@@ -522,6 +548,8 @@ int MqttBridge::acceptClient() {
       return -2;
     }
 
+    IPAddress remoteIp = plain.remoteIP();
+    uint16_t remotePort = plain.remotePort();
     WiFiClient *c = new WiFiClient(plain);
     if (!c || !c->connected()) {
       delete c;
@@ -536,7 +564,11 @@ int MqttBridge::acceptClient() {
     _clients[slot].isTls = false;
     _clients[slot].subCount = 0;
     _clients[slot].lastPid = 0;
-    _clients[slot].lastActivity = millis();
+    _clients[slot].remoteIp = remoteIp;
+    _clients[slot].remotePort = remotePort;
+    _clients[slot].connectedAt = millis();
+    _clients[slot].lastActivity = _clients[slot].connectedAt;
+    _clients[slot].clientId = "";
     return slot;
   }
 }
@@ -560,6 +592,10 @@ void MqttBridge::disconnectClient(int idx) {
   }
   _clients[idx].active = false;
   _clients[idx].isTls = false;
+  _clients[idx].clientId = "";
+  _clients[idx].remoteIp = IPAddress(0, 0, 0, 0);
+  _clients[idx].remotePort = 0;
+  _clients[idx].connectedAt = 0;
 }
 
 // ------------------------------------------------------------------
@@ -613,6 +649,7 @@ void MqttBridge::handleClient(int idx) {
         if (cidLen > 0 && off + cidLen <= connPos) {
           clientId = String((char *)(connBuf + off), cidLen); off += cidLen;
         }
+        cl.clientId = clientId;
         Serial.printf("MQTT: CONNECT '%s' proto=%s level=%u keepalive=%u\n",
                       clientId.c_str(), protoName.c_str(), level, keepalive);
         logAdd('I', "MQTT CONNECT '%s' (client %d)", clientId.c_str(), idx);
