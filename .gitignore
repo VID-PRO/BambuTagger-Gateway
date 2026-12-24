@@ -9,7 +9,6 @@ compile_commands.json
 # Web UI build artefacts
 web/node_modules/
 web/dist/
-*.pdf
 
 # ESP-IDF mixed framework build outputs
 sdkconfig.esp32-s3

@@ -211,21 +211,28 @@ export function OverviewPage() {
                 <div className="client-empty">Keine Clients verbunden</div>
               ) : (
                 <ul className="client-list">
-                  {group.list.map((c, idx) => (
-                    <li className="client-row" key={`${c.ip}-${c.port}-${idx}`}>
-                      <div className="client-address">
-                        {c.ip}
-                        {c.port ? `:${c.port}` : ''}
-                      </div>
-                      {c.hostname && <div className="client-hostname">{c.hostname}</div>}
-                      <div className="client-meta">
-                        <span className={`client-chip ${c.tls ? 'is-tls' : ''}`}>{c.tls ? 'TLS' : 'Plain'}</span>
-                        {c.name && <span className="client-chip client-name">{c.name}</span>}
-                        {c.subs !== undefined && <span className="client-chip">{c.subs} Subs</span>}
-                        <span className="client-age">seit {formatClientAge(c.connectedSec)}</span>
-                      </div>
-                    </li>
-                  ))}
+                  {group.list.map((c, idx) => {
+                    const primaryName = group.key === 'mqtt' ? (c.name || c.hostname) : c.hostname;
+                    const secondaryName = group.key === 'mqtt' && c.hostname && c.hostname !== c.name
+                      ? c.hostname
+                      : undefined;
+                    return (
+                      <li className="client-row" key={`${c.ip}-${c.port}-${idx}`}>
+                        <div className="client-address">
+                          {c.ip}
+                          {c.port ? `:${c.port}` : ''}
+                        </div>
+                        {primaryName && <div className="client-hostname">{primaryName}</div>}
+                        {secondaryName && <div className="client-dns">{secondaryName}</div>}
+                        <div className="client-meta">
+                          <span className={`client-chip ${c.tls ? 'is-tls' : ''}`}>{c.tls ? 'TLS' : 'Plain'}</span>
+                          {group.key === 'ftps' && c.name && <span className="client-chip client-name">{c.name}</span>}
+                          {c.subs !== undefined && <span className="client-chip">{c.subs} Subs</span>}
+                          <span className="client-age">seit {formatClientAge(c.connectedSec)}</span>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
