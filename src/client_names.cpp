@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiUdp.h>
+#include <ESPmDNS.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/semphr.h>
@@ -217,6 +218,46 @@ bool queryMdns(const char *rev, char *out, size_t outLen) {
   return false;
 }
 
+// Resolve an IP to the hostname advertised in the local mDNS cache/by
+// responders (e.g. Knomi/Status/SpoolBuddy all announce an _http._tcp
+// service whose SRV target is their .local hostname). Reverse PTR answers
+// from a unicast DNS server are often aliases or stale DHCP names, so the
+// mDNS service answer takes precedence.
+bool queryMdnsServiceName(const char *ip, char *out, size_t outLen) {
+  IPAddress target;
+  if (!ip || !out || outLen == 0 || !target.fromString(ip)) return false;
+  out[0] = '\0';
+  static const char *const kServices[] = {"_http", "_bambu", "_arduino"};
+  for (const char *svc : kServices) {
+    mdns_result_t *results = nullptr;
+    esp_err_t err = mdns_query_ptr(svc, "_tcp", 700, 24, &results);
+    if (err != ESP_OK || !results) continue;
+    bool found = false;
+    for (mdns_result_t *r = results; r && !found; r = r->next) {
+      if (!r->hostname || !r->hostname[0]) continue;
+      for (mdns_ip_addr_t *a = r->addr; a; a = a->next) {
+        if (a->addr.type != ESP_IPADDR_TYPE_V4) continue;
+        IPAddress addr(a->addr.u_addr.ip4.addr);
+        if (addr != target) continue;
+        char host[80];
+        snprintf(host, sizeof(host), "%s", r->hostname);
+        cleanName(host);
+        size_t hl = strlen(host);
+        if (hl == 0) continue;
+        bool hasLocal = hl >= 6 && sameDnsName(host + hl - 6, ".local");
+        if (hasLocal) snprintf(out, outLen, "%s", host);
+        else snprintf(out, outLen, "%s.local", host);
+        cleanName(out);
+        found = out[0] != '\0';
+        break;
+      }
+    }
+    mdns_query_results_free(results);
+    if (found) return true;
+  }
+  return false;
+}
+
 bool queryDns(const char *rev, char *out, size_t outLen) {
   IPAddress dns = WiFi.dnsIP(0);
   if (dns == IPAddress(0, 0, 0, 0)) return false;
@@ -348,6 +389,7 @@ bool ClientNameResolver::resolve(const char *ip, char *out, size_t outLen) {
     return false;
   char rev[64];
   snprintf(rev, sizeof(rev), "%d.%d.%d.%d.in-addr.arpa", d, c, b, a);
+  if (queryMdnsServiceName(ip, out, outLen)) return true;
   if (queryMdns(rev, out, outLen)) return true;
   if (queryDns(rev, out, outLen)) return true;
   return false;

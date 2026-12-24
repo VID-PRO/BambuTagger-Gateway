@@ -212,10 +212,9 @@ export function OverviewPage() {
               ) : (
                 <ul className="client-list">
                   {group.list.map((c, idx) => {
-                    const primaryName = group.key === 'mqtt' ? (c.name || c.hostname) : c.hostname;
-                    const secondaryName = group.key === 'mqtt' && c.hostname && c.hostname !== c.name
-                      ? c.hostname
-                      : undefined;
+                    // Show the resolved mDNS/DNS hostname for every client
+                    // under its IP; MQTT client ids stay hidden.
+                    const primaryName = c.hostname;
                     return (
                       <li className="client-row" key={`${c.ip}-${c.port}-${idx}`}>
                         <div className="client-address">
@@ -223,7 +222,6 @@ export function OverviewPage() {
                           {c.port ? `:${c.port}` : ''}
                         </div>
                         {primaryName && <div className="client-hostname">{primaryName}</div>}
-                        {secondaryName && <div className="client-dns">{secondaryName}</div>}
                         <div className="client-meta">
                           <span className={`client-chip ${c.tls ? 'is-tls' : ''}`}>{c.tls ? 'TLS' : 'Plain'}</span>
                           {group.key === 'ftps' && c.name && <span className="client-chip client-name">{c.name}</span>}

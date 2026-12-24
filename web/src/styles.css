@@ -2998,13 +2998,6 @@ select.input {
   overflow-wrap: anywhere;
 }
 
-.client-dns {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
 .client-meta {
   display: flex;
   flex-wrap: wrap;
