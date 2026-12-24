@@ -30,6 +30,8 @@ constexpr uint32_t CAM_LOGIN_ACK  = 0x0001013Fu;
 constexpr uint32_t CAM_CTRL       = 0x0102013Fu;
 constexpr uint32_t CAM_CTRL_ACK   = 0x0002013Fu;
 
+constexpr uint32_t HUB_IDLE_TIMEOUT_MS = 30000;  // drop idle/stale camera clients
+
 constexpr uint16_t CAM_PORT       = 6000;
 constexpr int      HUB_MAX_CLIENTS = 4;
 constexpr size_t   HUB_JPG_MAX     = 200 * 1024;
@@ -363,6 +365,7 @@ struct HubClient {
   IPAddress remoteIp;
   uint16_t remotePort = 0;
   unsigned long startedMs = 0;
+  unsigned long lastActivityMs = 0;
   bool setupDone = false;
   uint8_t  hdr[16] = {};
   size_t   hdrGot = 0;
@@ -473,6 +476,7 @@ void closeHubClient(CameraHub::Impl *im, int idx) {
   c.handshakeDone = false;
   c.remoteIp = IPAddress(0, 0, 0, 0);
   c.remotePort = 0;
+  c.lastActivityMs = 0;
   c.haveHeader = false;
   c.hdrGot = 0;
   c.payloadGot = 0;
@@ -661,7 +665,7 @@ int CameraHub::getClients(GatewayClientSnapshot *out, int max) const {
     g.tls = true;
     g.name[0] = '\0';
     g.connectedAt = c.startedMs;
-    g.lastActivity = c.startedMs;
+    g.lastActivity = c.lastActivityMs;
     g.subs = 0;
   }
   return n;
@@ -703,6 +707,7 @@ void CameraHub::loop() {
     c.remoteIp = remoteIp;
     c.remotePort = remotePort;
     c.startedMs = millis();
+    c.lastActivityMs = c.startedMs;
     c.setupDone = false;
     c.hdrGot = 0;
     c.haveHeader = false;
@@ -719,6 +724,13 @@ void CameraHub::loop() {
       closeHubClient(im, i);
       continue;
     }
+    // A client that disappears without FIN/RST (reset, power loss, WiFi drop)
+    // otherwise keeps its slot forever and blocks new camera clients.
+    if (c.handshakeDone && c.lastActivityMs != 0 &&
+        millis() - c.lastActivityMs > HUB_IDLE_TIMEOUT_MS) {
+      closeHubClient(im, i);
+      continue;
+    }
 
     if (!c.handshakeDone) {
       int hs = c.tls->continueHandshake();
@@ -726,6 +738,7 @@ void CameraHub::loop() {
         closeHubClient(im, i);
       } else if (hs > 0) {
         c.handshakeDone = true;
+        c.lastActivityMs = millis();
       } else if (millis() - c.startedMs > 15000) {
         closeHubClient(im, i);
       }
@@ -740,12 +753,14 @@ void CameraHub::loop() {
       if (len > 0 || millis() - c.waitStart > 2500) {
         c.waitingFetch = false;
         if (!serveImage(im, c, c.waitSeq)) closeHubClient(im, i);
+        else c.lastActivityMs = millis();
       }
       continue;
     }
 
     bool closed = false;
     while (c.active && c.tls->available() > 0) {
+      c.lastActivityMs = millis();
       if (!c.haveHeader) {
         int r = c.tls->read(c.hdr + c.hdrGot, 16 - c.hdrGot);
         if (r <= 0) break;
