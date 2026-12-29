@@ -278,6 +278,10 @@ struct FtpsProxy::DataSession {
   uint16_t cliPort = 0;
   unsigned long startedMs = 0;
   unsigned long lastActivity = 0;
+  char targetHost[48] = {};
+  uint16_t targetPort = 0;
+  uint32_t upBytes = 0;
+  uint32_t downBytes = 0;
 };
 
 FtpsProxy::FtpsProxy()
@@ -463,13 +467,15 @@ void FtpsProxy::startDataUpstream() {
     finishData();
     return;
   }
+  snprintf(_data->targetHost, sizeof(_data->targetHost), "%s", _ctrl->dataHost);
+  _data->targetPort = _ctrl->dataPort;
   FtpsTlsClient *up = new FtpsTlsClient();
   Serial.printf("FTPS: connecting upstream data to %s:%u\n",
-                _ctrl->dataHost, (unsigned)_ctrl->dataPort);
-  if (!up->beginConnect(_ctrl->dataHost, _ctrl->dataPort,
+                _data->targetHost, (unsigned)_data->targetPort);
+  if (!up->beginConnect(_data->targetHost, _data->targetPort,
                         _ctrl->hasSession ? &_ctrl->upSession : nullptr)) {
     Serial.println("FTPS: upstream data connect failed");
-    logAdd('W', "FTPS: upstream data %s:%u failed", _ctrl->dataHost, (unsigned)_ctrl->dataPort);
+    logAdd('W', "FTPS: data TCP %s:%u failed", _data->targetHost, (unsigned)_data->targetPort);
     delete up;
     finishData();
     return;
@@ -477,10 +483,14 @@ void FtpsProxy::startDataUpstream() {
   // Handshake is driven non-blocking from loop() so the control channel can
   // keep relaying RETR while the printer is still starting its data TLS side.
   _data->up = up;
+  logAdd('I', "FTPS: data connect %s:%u", _data->targetHost, (unsigned)_data->targetPort);
 }
 
 void FtpsProxy::finishData() {
   if (_data) {
+    uint32_t up = _data->upBytes;
+    uint32_t down = _data->downBytes;
+    bool hadTarget = _data->targetPort != 0;
     if (_data->cli) {
       _data->cli->stop();
       delete _data->cli;
@@ -493,6 +503,9 @@ void FtpsProxy::finishData() {
     delete _data;
     _data = nullptr;
     Serial.println("FTPS: data connection closed");
+    if (hadTarget) {
+      logAdd('I', "FTPS: data closed (up=%u down=%u)", (unsigned)up, (unsigned)down);
+    }
   }
   if (_ctrl) {
     _ctrl->waitingData = false;
@@ -533,6 +546,10 @@ bool FtpsProxy::processServerLine(const char *line, size_t len) {
     int h1, h2, h3, h4, p1, p2;
     if (p && sscanf(p + 1, "%d,%d,%d,%d,%d,%d", &h1, &h2, &h3, &h4, &p1, &p2) == 6 &&
         p1 >= 0 && p1 <= 255 && p2 >= 0 && p2 <= 255) {
+      // A new PASV reply supersedes any previous data attempt that has not
+      // finished tearing down yet (e.g. client aborted after a late 550).
+      if (_data) finishData();
+      if (_ctrl) { _ctrl->waitingData = false; _ctrl->dataWaitDeadline = 0; }
       // Bambu printers return 0,0,0,0 in PASV (RFC-invalid but common).
       // Connect the upstream data channel to the already-reachable printer
       // control host instead of 0.0.0.0, like standard FTP clients do.
@@ -553,8 +570,6 @@ bool FtpsProxy::processServerLine(const char *line, size_t len) {
       _ctrl->dataWaitDeadline = millis() + 15000;
       Serial.printf("FTPS: PASV %d,%d,%d,%d -> upstream %s:%u -> %s:%d\n", h1, h2, h3, h4,
                     _ctrl->dataHost, (unsigned)_ctrl->dataPort, ip.toString().c_str(), FTPS_LOCAL_PORT);
-      logAdd('I', "FTPS: PASV upstream %s:%u -> %s:%d", _ctrl->dataHost,
-             (unsigned)_ctrl->dataPort, ip.toString().c_str(), FTPS_LOCAL_PORT);
       return _ctrl->cli->write((const uint8_t *)out, (size_t)n) == (size_t)n;
     }
   }
@@ -564,6 +579,8 @@ bool FtpsProxy::processServerLine(const char *line, size_t len) {
     if (p) {
       unsigned port = 0;
       if (sscanf(p + 3, "%u", &port) == 1 && port > 0 && port <= 65535) {
+        if (_data) finishData();
+        if (_ctrl) { _ctrl->waitingData = false; _ctrl->dataWaitDeadline = 0; }
         snprintf(_ctrl->dataHost, sizeof(_ctrl->dataHost), "%s", _ctrl->printerIp);
         _ctrl->dataPort = (uint16_t)port;
         char out[128];
@@ -574,12 +591,23 @@ bool FtpsProxy::processServerLine(const char *line, size_t len) {
         _ctrl->dataWaitDeadline = millis() + 15000;
         Serial.printf("FTPS: EPSV %s:%u -> %s:%d\n", _ctrl->dataHost,
                       (unsigned)_ctrl->dataPort, _ctrl->localIp.toString().c_str(), FTPS_LOCAL_PORT);
-        logAdd('I', "FTPS: EPSV upstream %s:%u", _ctrl->dataHost, (unsigned)_ctrl->dataPort);
         return _ctrl->cli->write((const uint8_t *)out, (size_t)n) == (size_t)n;
       }
     }
   }
 
+  // A 4xx/5xx reply rejects the current command (typically RETR/CWD after a
+  // PASV). Tear down a pending data channel immediately so the next PASV's
+  // data connection is not rejected as "busy" while this one is still open.
+  if (_ctrl && (line[0] == '4' || line[0] == '5')) {
+    if (_data) finishData();
+    if (_ctrl && _ctrl->waitingData) {
+      _ctrl->waitingData = false;
+      _ctrl->dataWaitDeadline = 0;
+      resumePlain();
+    }
+  }
+  if (!_ctrl || !_ctrl->cli) return false;
   return _ctrl->cli->write((const uint8_t *)line, len) == len;
 }
 
@@ -648,17 +676,43 @@ void FtpsProxy::relayControl() {
   }
 }
 
+static bool writeClientAll(TlsWiFiClient *cli, const uint8_t *buf, size_t len,
+                           uint32_t timeoutMs) {
+  size_t off = 0;
+  uint32_t start = millis();
+  while (off < len) {
+    size_t w = cli->write(buf + off, len - off);
+    if (w > 0) {
+      off += w;
+      start = millis();
+    } else {
+      if (!cli->isOk() || !cli->connected()) return false;
+      if ((uint32_t)(millis() - start) > timeoutMs) return false;
+      delay(1);
+    }
+  }
+  return true;
+}
+
 void FtpsProxy::relayData() {
   if (!_data || !_data->cli || !_data->up) return;
   if (!_data->cli->handshakeDone() || !_data->up->connected()) return;
 
   uint8_t buf[4096];
-  if (_data->cli->available() > 0) {
+  // Pump a couple of chunks per direction per loop so bulk transfers do not
+  // starve the MQTT/camera services while keeping each loop iteration short.
+  for (int n = 0; n < 2; n++) {
+    if (!_data) return;
+    if (_data->cli->available() <= 0) break;
     int r = _data->cli->read(buf, sizeof(buf));
-    if (r > 0) {
-      size_t w = _data->up->writeAll(buf, (size_t)r, 1500);
-      if (w != (size_t)r) { finishData(); return; }
+    if (r <= 0) break;
+    size_t w = _data->up->writeAll(buf, (size_t)r, 1500);
+    if (w != (size_t)r) {
+      logAdd('W', "FTPS: data client->printer write failed (%u/%u)", (unsigned)w, (unsigned)r);
+      finishData();
+      return;
     }
+    _data->upBytes += (uint32_t)w;
   }
   if (!_data) return;
   if (!_data->cli->connected() && _data->cli->available() == 0) {
@@ -666,12 +720,17 @@ void FtpsProxy::relayData() {
     return;
   }
 
-  if (_data->up->available() > 0) {
+  for (int n = 0; n < 2; n++) {
+    if (!_data) return;
+    if (_data->up->available() <= 0) break;
     int r = _data->up->read(buf, sizeof(buf));
-    if (r > 0) {
-      size_t w = _data->cli->write(buf, (size_t)r);
-      if (w != (size_t)r) { finishData(); return; }
+    if (r <= 0) break;
+    if (!writeClientAll(_data->cli, buf, (size_t)r, 1500)) {
+      logAdd('W', "FTPS: data printer->client write failed (%u B)", (unsigned)r);
+      finishData();
+      return;
     }
+    _data->downBytes += (uint32_t)r;
   }
   if (!_data) return;
   if (!_data->up->connected() && _data->up->available() == 0) {
@@ -722,14 +781,16 @@ void FtpsProxy::loop() {
   if (_data && _data->cli && _data->cli->handshakeDone() && _data->up && !_data->up->connected()) {
     int hs = _data->up->stepHandshake(8000);
     if (hs < 0) {
-      Serial.println("FTPS: upstream data connect failed");
-      if (_ctrl) {
-        logAdd('W', "FTPS: upstream data %s:%u failed", _ctrl->dataHost, (unsigned)_ctrl->dataPort);
+      Serial.println("FTPS: upstream data handshake failed");
+      if (_data) {
+        logAdd('W', "FTPS: data %s:%u handshake failed", _data->targetHost, (unsigned)_data->targetPort);
       }
       finishData();
     } else if (hs > 0) {
       Serial.println("FTPS: data channel established");
-      logAdd('I', "FTPS: upstream data channel established");
+      if (_data) {
+        logAdd('I', "FTPS: data %s:%u established", _data->targetHost, (unsigned)_data->targetPort);
+      }
     }
   }
 
