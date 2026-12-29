@@ -10,6 +10,7 @@
 #include <mbedtls/ssl_ciphersuites.h>
 #include <string.h>
 #include "tls_client.h"
+#include "logbuf.h"
 
 #ifndef MBEDTLS_ERR_NET_SEND_FAILED
 #define MBEDTLS_ERR_NET_SEND_FAILED (-0x004E)
@@ -89,6 +90,7 @@ public:
       ret = mbedtls_ssl_set_session(&_ssl, session);
       if (ret != 0) {
         Serial.printf("FTPS: session resume rejected by mbedTLS (-0x%x), using full handshake\n", -ret);
+        logAdd('W', "FTPS: session resume rejected by mbedTLS (-0x%x)", -ret);
       }
     }
 
@@ -100,6 +102,7 @@ public:
       }
       if (millis() - start > timeoutMs) {
         Serial.printf("FTPS: TLS handshake timeout (%u ms)\n", (unsigned)timeoutMs);
+        logAdd('W', "FTPS: upstream TLS handshake timeout");
         cleanup();
         return false;
       }
@@ -136,6 +139,7 @@ public:
     char err[64];
     mbedtls_strerror(r, err, sizeof(err));
     Serial.printf("FTPS: upstream read error -0x%x (%s) state=%d\n", -r, err, _ssl.state);
+    logAdd('W', "FTPS: upstream read error -0x%x (%s)", -r, err);
     _connected = false;
     return 0;
   }
@@ -152,6 +156,7 @@ public:
       } else if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) {
         if (millis() - start > timeoutMs) {
           Serial.printf("FTPS: upstream write timeout\n");
+          logAdd('W', "FTPS: upstream write timeout");
           _connected = false;
           break;
         }
@@ -160,6 +165,7 @@ public:
         char err[64];
         mbedtls_strerror(r, err, sizeof(err));
         Serial.printf("FTPS: upstream write error -0x%x (%s)\n", -r, err);
+        logAdd('W', "FTPS: upstream write error -0x%x (%s)", -r, err);
         _connected = false;
         break;
       }
@@ -189,6 +195,7 @@ private:
     char err[64];
     mbedtls_strerror(r, err, sizeof(err));
     Serial.printf("FTPS: %s failed -0x%x (%s)\n", where, -r, err);
+    logAdd('W', "FTPS: upstream %s failed -0x%x (%s)", where, -r, err);
     cleanup();
   }
 
@@ -371,6 +378,7 @@ void FtpsProxy::handleAccept() {
   tls->setLabel(isData ? "FD" : "FC");
   if (!tls->beginDer(tcp, _certDer, _certLen, _keyDer, _keyLen)) {
     Serial.println("FTPS: TLS begin failed");
+    logAdd('E', "FTPS: TLS begin failed");
     // beginDer keeps the tcp pointer in tls; its destructor stops/deletes it.
     delete tls;
     return;
@@ -411,6 +419,7 @@ void FtpsProxy::startUpstreamControl() {
   FtpsTlsClient *up = new FtpsTlsClient();
   if (!up->connect(host, FTPS_PRINTER_PORT, nullptr, 4000)) {
     Serial.printf("FTPS: upstream control connect to %s:%u failed\n", host, (unsigned)FTPS_PRINTER_PORT);
+    logAdd('E', "FTPS: upstream control %s:%u failed", host, (unsigned)FTPS_PRINTER_PORT);
     delete up;
     finishControl();
     return;
@@ -421,6 +430,8 @@ void FtpsProxy::startUpstreamControl() {
   _ctrl->hasSession = up->saveSession(&_ctrl->upSession);
   Serial.printf("FTPS: upstream control connected to %s (TLS session %s)\n",
                 host, _ctrl->hasSession ? "saved" : "not saved");
+  logAdd('I', "FTPS: upstream control %s (session %s)", host,
+         _ctrl->hasSession ? "saved" : "not saved");
 }
 
 void FtpsProxy::startDataUpstream() {
@@ -436,12 +447,14 @@ void FtpsProxy::startDataUpstream() {
   if (!up->connect(_ctrl->dataHost, _ctrl->dataPort,
                    _ctrl->hasSession ? &_ctrl->upSession : nullptr, 5000)) {
     Serial.println("FTPS: upstream data connect failed");
+    logAdd('W', "FTPS: upstream data %s:%u failed", _ctrl->dataHost, (unsigned)_ctrl->dataPort);
     delete up;
     finishData();
     return;
   }
   _data->up = up;
   Serial.println("FTPS: data channel established");
+  logAdd('I', "FTPS: upstream data channel established");
 }
 
 void FtpsProxy::finishData() {
@@ -498,7 +511,14 @@ bool FtpsProxy::processServerLine(const char *line, size_t len) {
     int h1, h2, h3, h4, p1, p2;
     if (p && sscanf(p + 1, "%d,%d,%d,%d,%d,%d", &h1, &h2, &h3, &h4, &p1, &p2) == 6 &&
         p1 >= 0 && p1 <= 255 && p2 >= 0 && p2 <= 255) {
-      snprintf(_ctrl->dataHost, sizeof(_ctrl->dataHost), "%d.%d.%d.%d", h1, h2, h3, h4);
+      // Bambu printers return 0,0,0,0 in PASV (RFC-invalid but common).
+      // Connect the upstream data channel to the already-reachable printer
+      // control host instead of 0.0.0.0, like standard FTP clients do.
+      if (h1 == 0) {
+        snprintf(_ctrl->dataHost, sizeof(_ctrl->dataHost), "%s", _ctrl->printerIp);
+      } else {
+        snprintf(_ctrl->dataHost, sizeof(_ctrl->dataHost), "%d.%d.%d.%d", h1, h2, h3, h4);
+      }
       _ctrl->dataPort = (uint16_t)((p1 << 8) | p2);
       IPAddress ip = _ctrl->localIp;
       char out[160];
@@ -509,8 +529,10 @@ bool FtpsProxy::processServerLine(const char *line, size_t len) {
       pausePlain();
       _ctrl->waitingData = true;
       _ctrl->dataWaitDeadline = millis() + 15000;
-      Serial.printf("FTPS: PASV %s:%u -> %s:%d\n", _ctrl->dataHost,
-                    (unsigned)_ctrl->dataPort, ip.toString().c_str(), FTPS_LOCAL_PORT);
+      Serial.printf("FTPS: PASV %d,%d,%d,%d -> upstream %s:%u -> %s:%d\n", h1, h2, h3, h4,
+                    _ctrl->dataHost, (unsigned)_ctrl->dataPort, ip.toString().c_str(), FTPS_LOCAL_PORT);
+      logAdd('I', "FTPS: PASV upstream %s:%u -> %s:%d", _ctrl->dataHost,
+             (unsigned)_ctrl->dataPort, ip.toString().c_str(), FTPS_LOCAL_PORT);
       return _ctrl->cli->write((const uint8_t *)out, (size_t)n) == (size_t)n;
     }
   }
@@ -530,6 +552,7 @@ bool FtpsProxy::processServerLine(const char *line, size_t len) {
         _ctrl->dataWaitDeadline = millis() + 15000;
         Serial.printf("FTPS: EPSV %s:%u -> %s:%d\n", _ctrl->dataHost,
                       (unsigned)_ctrl->dataPort, _ctrl->localIp.toString().c_str(), FTPS_LOCAL_PORT);
+        logAdd('I', "FTPS: EPSV upstream %s:%u", _ctrl->dataHost, (unsigned)_ctrl->dataPort);
         return _ctrl->cli->write((const uint8_t *)out, (size_t)n) == (size_t)n;
       }
     }
@@ -596,6 +619,7 @@ void FtpsProxy::relayControl() {
   if (_ctrl->waitingData && !_data && _ctrl->dataWaitDeadline &&
       (long)(millis() - _ctrl->dataWaitDeadline) >= 0) {
     Serial.println("FTPS: PASV data connection timed out");
+    logAdd('W', "FTPS: PASV data connection timed out");
     _ctrl->waitingData = false;
     _ctrl->dataWaitDeadline = 0;
     resumePlain();
