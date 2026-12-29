@@ -354,25 +354,29 @@ void FtpsProxy::handleAccept() {
     return;
   }
 
-  // Wait briefly for the TLS ClientHello so the lost initial byte can be fed
-  // back into our TLS server wrapper.
+  // Give clients a brief moment to send their TLS ClientHello. If it arrives
+  // later (Knomi/ESP32 or slow WiFi can take >100 ms after TCP connect), do
+  // NOT drop the socket: mbedTLS returns WANT_READ and the main loop keeps
+  // polling until the ClientHello arrives (same handling as MQTT TLS clients).
   int peeked = -1;
   for (int w = 0; w < 20; w++) {
-    if (!raw.connected()) { raw.stop(); return; }
+    if (!raw.connected()) break;
     if (raw.available() > 0) { peeked = raw.read(); break; }
     delay(5);
   }
-  if (peeked < 0) { raw.stop(); return; }
+  if (!raw.connected()) { raw.stop(); return; }
 
   WiFiClient *tcp = new WiFiClient(raw);
   TlsWiFiClient *tls = new TlsWiFiClient();
   tls->setLabel(isData ? "FD" : "FC");
   if (!tls->beginDer(tcp, _certDer, _certLen, _keyDer, _keyLen)) {
     Serial.println("FTPS: TLS begin failed");
+    // beginDer keeps the tcp pointer in tls; its destructor stops/deletes it.
     delete tls;
     return;
   }
-  tls->feedData((uint8_t)peeked);
+  // Feed a peeked first byte back through the TLS client.
+  if (peeked >= 0) tls->feedData((uint8_t)peeked);
 
   if (isData) {
     _data = new DataSession();
