@@ -33,6 +33,19 @@ public:
   ~FtpsTlsClient() { stop(); }
 
   bool connect(const char *host, uint16_t port, mbedtls_ssl_session *session, uint32_t timeoutMs) {
+    if (!beginConnect(host, port, session)) return false;
+    for (;;) {
+      int r = stepHandshake(timeoutMs);
+      if (r > 0) return true;
+      if (r < 0) return false;
+      delay(2);
+    }
+  }
+
+  // Start TCP connect + TLS setup without driving the handshake.  The caller
+  // then polls stepHandshake() from the main loop so FTP control commands
+  // (notably RETR) keep flowing while the data TLS handshake is in progress.
+  bool beginConnect(const char *host, uint16_t port, mbedtls_ssl_session *session) {
     stop();
     _tcp.setConnectionTimeout(4000);
     if (!_tcp.connect(host, port)) {
@@ -94,22 +107,30 @@ public:
       }
     }
 
-    uint32_t start = millis();
-    while ((ret = mbedtls_ssl_handshake(&_ssl)) != 0) {
-      if (ret != MBEDTLS_ERR_SSL_WANT_READ && ret != MBEDTLS_ERR_SSL_WANT_WRITE) {
-        fail("handshake", ret);
-        return false;
-      }
-      if (millis() - start > timeoutMs) {
+    _hsStart = millis();
+    return true;
+  }
+
+  // 1 = handshake done, 0 = still waiting for peer data, -1 = failed/timeout.
+  int stepHandshake(uint32_t timeoutMs) {
+    if (!_tlsInit) return -1;
+    if (_connected) return 1;
+    int ret = mbedtls_ssl_handshake(&_ssl);
+    if (ret == 0) {
+      _connected = true;
+      return 1;
+    }
+    if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) {
+      if ((uint32_t)(millis() - _hsStart) > timeoutMs) {
         Serial.printf("FTPS: TLS handshake timeout (%u ms)\n", (unsigned)timeoutMs);
         logAdd('W', "FTPS: upstream TLS handshake timeout");
         cleanup();
-        return false;
+        return -1;
       }
-      delay(2);
+      return 0;
     }
-    _connected = true;
-    return true;
+    fail("handshake", ret);
+    return -1;
   }
 
   bool saveSession(mbedtls_ssl_session *out) {
@@ -190,6 +211,7 @@ private:
   mbedtls_ctr_drbg_context _drbg;
   bool _tlsInit = false;
   bool _connected = false;
+  unsigned long _hsStart = 0;
 
   void fail(const char *where, int r) {
     char err[64];
@@ -444,17 +466,17 @@ void FtpsProxy::startDataUpstream() {
   FtpsTlsClient *up = new FtpsTlsClient();
   Serial.printf("FTPS: connecting upstream data to %s:%u\n",
                 _ctrl->dataHost, (unsigned)_ctrl->dataPort);
-  if (!up->connect(_ctrl->dataHost, _ctrl->dataPort,
-                   _ctrl->hasSession ? &_ctrl->upSession : nullptr, 5000)) {
+  if (!up->beginConnect(_ctrl->dataHost, _ctrl->dataPort,
+                        _ctrl->hasSession ? &_ctrl->upSession : nullptr)) {
     Serial.println("FTPS: upstream data connect failed");
     logAdd('W', "FTPS: upstream data %s:%u failed", _ctrl->dataHost, (unsigned)_ctrl->dataPort);
     delete up;
     finishData();
     return;
   }
+  // Handshake is driven non-blocking from loop() so the control channel can
+  // keep relaying RETR while the printer is still starting its data TLS side.
   _data->up = up;
-  Serial.println("FTPS: data channel established");
-  logAdd('I', "FTPS: upstream data channel established");
 }
 
 void FtpsProxy::finishData() {
@@ -697,7 +719,21 @@ void FtpsProxy::loop() {
     }
   }
 
-  if (_data && _data->cli && _data->cli->handshakeDone() && _data->up) {
+  if (_data && _data->cli && _data->cli->handshakeDone() && _data->up && !_data->up->connected()) {
+    int hs = _data->up->stepHandshake(8000);
+    if (hs < 0) {
+      Serial.println("FTPS: upstream data connect failed");
+      if (_ctrl) {
+        logAdd('W', "FTPS: upstream data %s:%u failed", _ctrl->dataHost, (unsigned)_ctrl->dataPort);
+      }
+      finishData();
+    } else if (hs > 0) {
+      Serial.println("FTPS: data channel established");
+      logAdd('I', "FTPS: upstream data channel established");
+    }
+  }
+
+  if (_data && _data->cli && _data->cli->handshakeDone() && _data->up && _data->up->connected()) {
     relayData();
   }
 }
