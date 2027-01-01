@@ -23,6 +23,8 @@
   <sub><b>Web UI · Overview</b> — Live gateway status, connected clients, service ports and working status rail (demo mode).</sub>
 </p>
 
+**English** | [Deutsch](README-de.md)
+
 > [!NOTE]
 > Independent community project — not affiliated with or endorsed by Bambu Lab. All traffic stays on your local network.
 
