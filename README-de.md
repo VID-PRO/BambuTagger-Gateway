@@ -19,8 +19,8 @@
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" alt="BambuTagger-LinkBuddy Übersicht mit verbundenen Clients, Dienstports und Live-Statusleiste" width="760"></a><br>
-  <sub><b>Weboberfläche · Übersicht</b> — Live-LinkBuddy-Status, verbundene Clients, Dienstports und funktionierende Statusleiste (Demo-Modus).</sub>
+  <a href="docs/screenshots/mockup.png"><img src="docs/screenshots/mockup.png" alt="BambuTagger-LinkBuddy Mockup: 3D-gedrucktes Gehäuse mit geprägtem BambuTagger-Logo und LinkBuddy-Schriftzug" width="760"></a><br>
+  <sub><b>Mockup</b> — 3D-gedrucktes LinkBuddy-Gehäuse mit geprägtem BambuTagger-Logo und LinkBuddy-Schriftzug.</sub>
 </p>
 
 [English](README.md) | **Deutsch**
