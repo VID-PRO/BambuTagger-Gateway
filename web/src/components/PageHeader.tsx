@@ -27,7 +27,7 @@ export function PageLoading() {
   return (
     <div className="page-loading">
       <div className="spinner-ring" />
-      <span>Verbinde mit Gateway …</span>
+      <span>Verbinde mit LinkBuddy …</span>
     </div>
   );
 }

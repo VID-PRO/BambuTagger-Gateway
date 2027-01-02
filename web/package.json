@@ -1,9 +1,9 @@
 {
-  "name": "bambutagger-gateway-web",
+  "name": "bambutagger-linkbuddy-web",
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Web configuration and live status for BambuTagger-Gateway",
+  "description": "Web configuration and live status for BambuTagger-LinkBuddy",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

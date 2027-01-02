@@ -220,6 +220,10 @@ static void configLoad() {
     for (char *p = _cfg.hostname; *p; p++) {
       if (*p >= 'A' && *p <= 'Z') *p = (char)(*p - 'A' + 'a');
     }
+    if (strcmp(_cfg.hostname, "bambutagger-gateway") == 0) {
+      copyStr(_cfg.hostname, sizeof(_cfg.hostname), GATEWAY_HOSTNAME_DFLT);
+      dirty = true;
+    }
   }
   if (_cfg.ledBrightness > 100) {
     _cfg.ledBrightness = GATEWAY_LED_BRIGHTNESS_PCT;
@@ -278,7 +282,7 @@ static void scheduleReboot(uint32_t delayMs) {
 // ── JSON builders ───────────────────────────────────────────────────────────
 
 static void addMetaJson(JsonObject o) {
-  o["name"] = "BambuTagger-Gateway";
+  o["name"] = "BambuTagger-LinkBuddy";
   o["version"] = VERSION;
   o["build"] = String(__DATE__) + " " + __TIME__;
   o["chip"] = String(ESP.getChipModel()) + " rev " + String((int)ESP.getChipRevision());
@@ -730,8 +734,8 @@ static ReleaseCheck fetchLatestVersion() {
   HTTPClient http;
   http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
   http.setTimeout(10000);
-  http.setUserAgent(F("BambuTagger-Gateway"));
-  http.begin(client, F("https://api.github.com/repos/VID-PRO/BambuTagger-Gateway/releases/latest"));
+  http.setUserAgent(F("BambuTagger-LinkBuddy"));
+  http.begin(client, F("https://api.github.com/repos/VID-PRO/BambuTagger-LinkBuddy/releases/latest"));
   int code = http.GET();
   if (code == 200) {
     String body = http.getString();
@@ -808,8 +812,8 @@ static void handleUpdateFromGithub() {
   HTTPClient http;
   http.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);
   http.setTimeout(30000);
-  http.setUserAgent(F("BambuTagger-Gateway"));
-  http.begin(client, F("https://github.com/VID-PRO/BambuTagger-Gateway/releases/latest/download/firmware.bin"));
+  http.setUserAgent(F("BambuTagger-LinkBuddy"));
+  http.begin(client, F("https://github.com/VID-PRO/BambuTagger-LinkBuddy/releases/latest/download/firmware.bin"));
   int code = http.GET();
   String failMsg;
   if (code != 200) {
@@ -895,7 +899,7 @@ static void handleCaPem() {
 // Portable Windows installer for the gateway CA. The template is filled with
 // the current gateway IP at download time so the user only has to run it.
 static const char TRUST_PS1_TEMPLATE[] = R"PS1(param(
-    [string]$GatewayIp = "__GATEWAY_IP__",
+    [string]$LinkBuddyIp = "__GATEWAY_IP__",
     [switch]$NoElevate
 )
 $ErrorActionPreference = 'Stop'
@@ -908,7 +912,7 @@ function Test-Admin {
 
 if (-not (Test-Admin) -and -not $NoElevate) {
     Write-Host 'Administratorrechte erforderlich - UAC-Abfrage oeffnen...'
-    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-GatewayIp', $GatewayIp, '-NoElevate')
+    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-LinkBuddyIp', $LinkBuddyIp, '-NoElevate')
     try {
         $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $argList -PassThru -Wait
         exit $p.ExitCode
@@ -918,7 +922,7 @@ if (-not (Test-Admin) -and -not $NoElevate) {
     }
 }
 
-$url = "http://$GatewayIp/ca.pem"
+$url = "http://$LinkBuddyIp/ca.pem"
 Write-Host "Lade Gateway-Zertifikat von $url ..."
 $resp = Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 8
 $ca = if ($resp.Content -is [byte[]]) { [Text.Encoding]::ASCII.GetString($resp.Content) } else { [string]$resp.Content }
@@ -978,7 +982,7 @@ if not "%errorlevel%"=="0" (
   exit /b
 )
 set "GW=__GATEWAY_IP__"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { $tmp=Join-Path $env:TEMP 'trust-gateway.ps1'; Invoke-WebRequest -UseBasicParsing ('http://%GW%/trust-gateway.ps1') -OutFile $tmp; & $tmp -GatewayIp '%GW%' -NoElevate; exit $LASTEXITCODE } catch { Write-Host ('Fehler: ' + $_.Exception.Message); exit 1 }"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='Stop'; try { $tmp=Join-Path $env:TEMP 'trust-linkbuddy.ps1'; Invoke-WebRequest -UseBasicParsing ('http://%GW%/trust-linkbuddy.ps1') -OutFile $tmp; & $tmp -LinkBuddyIp '%GW%' -NoElevate; exit $LASTEXITCODE } catch { Write-Host ('Fehler: ' + $_.Exception.Message); exit 1 }"
 set "RC=%errorlevel%"
 echo.
 if "%RC%"=="0" (echo Fertig. Bitte Bambu Studio / OrcaSlicer neu starten.) else (echo Installation fehlgeschlagen oder abgebrochen.)
@@ -1001,11 +1005,11 @@ static void sendScriptDownload(const char *templateText, const char *filename, c
 }
 
 static void handleTrustPs1() {
-  sendScriptDownload(TRUST_PS1_TEMPLATE, "trust-gateway.ps1", "application/octet-stream");
+  sendScriptDownload(TRUST_PS1_TEMPLATE, "trust-linkbuddy.ps1", "application/octet-stream");
 }
 
 static void handleTrustCmd() {
-  sendScriptDownload(TRUST_CMD_TEMPLATE, "trust-gateway.cmd", "application/octet-stream");
+  sendScriptDownload(TRUST_CMD_TEMPLATE, "trust-linkbuddy.cmd", "application/octet-stream");
 }
 
 // ── static assets / SPA fallback / captive portal ───────────────────────────
@@ -1098,8 +1102,8 @@ inline void webconfigBegin() {
   _server.on("/api/system/reboot", HTTP_POST, handleReboot);
   _server.on("/api/system/reset", HTTP_POST, handleReset);
   _server.on("/ca.pem", HTTP_GET, handleCaPem);
-  _server.on("/trust-gateway.ps1", HTTP_GET, handleTrustPs1);
-  _server.on("/trust-gateway.cmd", HTTP_GET, handleTrustCmd);
+  _server.on("/trust-linkbuddy.ps1", HTTP_GET, handleTrustPs1);
+  _server.on("/trust-linkbuddy.cmd", HTTP_GET, handleTrustCmd);
 
   // Old HTML routes → new SPA hash routes (bookmarks keep working).
   _server.on("/setup", HTTP_GET, []() {

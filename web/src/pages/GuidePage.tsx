@@ -103,10 +103,10 @@ export function GuidePage() {
 
   const steps = [
     {
-      title: 'Mit dem Gateway verbinden',
+      title: 'Mit dem LinkBuddy verbinden',
       body: (
         <>
-          Verbinde deinen Computer mit dem WLAN <strong>{n.apSsid}</strong> (Passwort <code>987654321</code>) – oder mit demselben Heimnetzwerk wie das Gateway. Öffne anschließend{' '}
+          Verbinde deinen Computer mit dem WLAN <strong>{n.apSsid}</strong> (Passwort <code>987654321</code>) – oder mit demselben Heimnetzwerk wie das LinkBuddy. Öffne anschließend{' '}
           <code>http://{n.hostname}.local</code> oder <code>http://{addr}</code> im Browser.
         </>
       ),
@@ -119,12 +119,12 @@ export function GuidePage() {
           <a className="inline-link" href="#/printer">
             Drucker-Seite <ArrowRight size={13} />
           </a>{' '}
-          und trage IP-Adresse, Zugangscode, Seriennummer und Modell deines Bambu-Lab-Druckers ein. Speichere – das Gateway startet danach neu.
+          und trage IP-Adresse, Zugangscode, Seriennummer und Modell deines Bambu-Lab-Druckers ein. Speichere – das LinkBuddy startet danach neu.
         </>
       ),
     },
     {
-      title: 'Gateway-Status prüfen',
+      title: 'LinkBuddy-Status prüfen',
       body: (
         <>
           Auf der{' '}
@@ -139,7 +139,7 @@ export function GuidePage() {
       title: 'Drucker in Bambu Studio hinzufügen',
       body: (
         <>
-          Öffne Bambu Studio → <strong>Vorbereiten</strong> → Drucker-Symbol → <strong>Drucker hinzufügen</strong>. Das Gateway wird per SSDP/mDNS als Bambu-Drucker erkannt. Alternativ wählst du dein Modell, aktivierst den <strong>LAN-Modus</strong> und trägst als IP die Gateway-Adresse (<code>{addr}</code>) sowie den Zugangscode deines Druckers ein. Als Seriennummer funktionieren sowohl die Gateway- als auch die Drucker-Seriennummer. Falls Studio die Verbindung mit <code>code=-1</code> abbricht, führe zuerst das <strong>Zertifikat-Skript</strong> rechts aus und starte Bambu Studio neu.
+          Öffne Bambu Studio → <strong>Vorbereiten</strong> → Drucker-Symbol → <strong>Drucker hinzufügen</strong>. Das LinkBuddy wird per SSDP/mDNS als Bambu-Drucker erkannt. Alternativ wählst du dein Modell, aktivierst den <strong>LAN-Modus</strong> und trägst als IP die LinkBuddy-Adresse (<code>{addr}</code>) sowie den Zugangscode deines Druckers ein. Als Seriennummer funktionieren sowohl die LinkBuddy- als auch die Drucker-Seriennummer. Falls Studio die Verbindung mit <code>code=-1</code> abbricht, führe zuerst das <strong>Zertifikat-Skript</strong> rechts aus und starte Bambu Studio neu.
         </>
       ),
     },
@@ -147,7 +147,7 @@ export function GuidePage() {
       title: 'Loslegen',
       body: (
         <>
-          Der Drucker erscheint online. Sende einen Druckauftrag – das Gateway bündelt MQTT über eine gemeinsame Upstream-Verbindung und leitet Kamera sowie Dateiübertragung an den echten Drucker weiter.
+          Der Drucker erscheint online. Sende einen Druckauftrag – das LinkBuddy bündelt MQTT über eine gemeinsame Upstream-Verbindung und leitet Kamera sowie Dateiübertragung an den echten Drucker weiter.
         </>
       ),
     },
@@ -162,7 +162,7 @@ export function GuidePage() {
             In fünf Schritten <span className="accent">verbunden.</span>
           </>
         }
-        lead="So richtest du Bambu Studio oder OrcaSlicer über das Gateway ein – ganz ohne Cloud-Konto. Das Gateway wird per SSDP/mDNS als Bambu-Drucker erkannt."
+        lead="So richtest du Bambu Studio oder OrcaSlicer über das LinkBuddy ein – ganz ohne Cloud-Konto. Das LinkBuddy wird per SSDP/mDNS als Bambu-Drucker erkannt."
       />
 
       <Card
@@ -170,7 +170,7 @@ export function GuidePage() {
         title="Parameter für Clients"
         subtitle="Diese Werte trägst du in Bambu Studio, OrcaSlicer oder lokalen Tools ein."
         action={
-          <Button variant="outline" size="sm" icon={<Copy size={14} />} onClick={() => void copy(addr, 'Gateway-Adresse')}>
+          <Button variant="outline" size="sm" icon={<Copy size={14} />} onClick={() => void copy(addr, 'LinkBuddy-Adresse')}>
             Adresse kopieren
           </Button>
         }
@@ -180,7 +180,7 @@ export function GuidePage() {
             <span className="gw-port-icon"><Monitor size={18} /></span>
             <div className="gw-port-copy">
               <strong>MQTT für Bambu Studio</strong>
-              <span className="muted small">TLS, vom Gateway terminiert (eigenes Bambu-Zertifikat)</span>
+              <span className="muted small">TLS, vom LinkBuddy terminiert (eigenes Bambu-Zertifikat)</span>
               <code className="gw-port-value">{addr}:8883</code>
             </div>
             <button type="button" className="icon-btn gw-copy-btn" aria-label="MQTT-TLS kopieren" onClick={() => void copy(`${addr}:8883`, 'MQTT-TLS')}>
@@ -247,7 +247,7 @@ export function GuidePage() {
         <div className="stack-col">
           <Card
             eyebrow="ZERTIFIKAT"
-            title="Gateway-Vertrauen automatisch einrichten"
+            title="LinkBuddy-Vertrauen automatisch einrichten"
             subtitle="Bambu Studio prüft das TLS-Zertifikat des Gateways."
             action={
               <Badge tone="accent">
@@ -256,41 +256,41 @@ export function GuidePage() {
             }
           >
             <p className="card-text">
-              Das Windows-Skript lädt die Gateway-CA von <code>http://{addr}/ca.pem</code> und trägt sie automatisch in
+              Das Windows-Skript lädt die LinkBuddy-CA von <code>http://{addr}/ca.pem</code> und trägt sie automatisch in
               Bambu Studio und OrcaSlicer ein. Vorhandene <code>printer.cer</code>-Dateien werden vorher gesichert.
             </p>
             <div className="hero-actions">
-              <a className="btn btn-primary btn-md" href="/trust-gateway.cmd" download="trust-gateway.cmd">
+              <a className="btn btn-primary btn-md" href="/trust-linkbuddy.cmd" download="trust-linkbuddy.cmd">
                 <Download size={16} />
                 <span>Windows-Skript herunterladen (.cmd)</span>
               </a>
-              <a className="inline-link" href="/trust-gateway.ps1" download="trust-gateway.ps1">
+              <a className="inline-link" href="/trust-linkbuddy.ps1" download="trust-linkbuddy.ps1">
                 PowerShell-Skript (.ps1) <ArrowRight size={13} />
               </a>
             </div>
             <p className="muted small" style={{ marginTop: 10 }}>
               Heruntergeladene <code>.cmd</code>-Datei per Doppelklick starten und die UAC-Abfrage bestätigen. Danach
-              Bambu Studio bzw. OrcaSlicer vollständig neu starten und erneut mit dem Gateway verbinden.
+              Bambu Studio bzw. OrcaSlicer vollständig neu starten und erneut mit dem LinkBuddy verbinden.
             </p>
           </Card>
 
-          <Card eyebrow="HINWEIS" title="TLS, Discovery & Topics" action={<Badge tone="accent">Gateway-Zertifikat</Badge>}>
+          <Card eyebrow="HINWEIS" title="TLS, Discovery & Topics" action={<Badge tone="accent">LinkBuddy-Zertifikat</Badge>}>
             <p className="card-text">
-              Port <strong>8883</strong> terminiert TLS direkt im Gateway mit einer beim ersten Start erzeugten, Bambu-ähnlichen Zertifikatskette (CA unter <code>/ca.pem</code>). Port <strong>1883</strong> ist unverschlüsselt für lokale Tools. Das Gateway meldet sich per SSDP und mDNS als Bambu-Drucker an; in MQTT-Topics (<code>device/&lt;SN&gt;/report</code>) werden sowohl Gateway- als auch Drucker-Seriennummer akzeptiert.
+              Port <strong>8883</strong> terminiert TLS direkt im LinkBuddy mit einer beim ersten Start erzeugten, Bambu-ähnlichen Zertifikatskette (CA unter <code>/ca.pem</code>). Port <strong>1883</strong> ist unverschlüsselt für lokale Tools. Das LinkBuddy meldet sich per SSDP und mDNS als Bambu-Drucker an; in MQTT-Topics (<code>device/&lt;SN&gt;/report</code>) werden sowohl LinkBuddy- als auch Drucker-Seriennummer akzeptiert.
             </p>
             <Callout tone="info" title="Fake-Printer-Modus">
-              Solange keine Verbindung zum echten Drucker besteht, beantwortet das Gateway MQTT-Anfragen von Bambu Studio mit einer Printer-Identität – so bleibt das Gerät in der Druckerliste sichtbar. Die Status-LED blinkt dann violett.
+              Solange keine Verbindung zum echten Drucker besteht, beantwortet das LinkBuddy MQTT-Anfragen von Bambu Studio mit einer Printer-Identität – so bleibt das Gerät in der Druckerliste sichtbar. Die Status-LED blinkt dann violett.
             </Callout>
           </Card>
 
           <Card eyebrow="FEHLERSUCHE" title="Verbindung klappt nicht?">
             <ul className="guide-checks">
               <li><CircleAlert size={14} /> <span><strong>LAN-Modus aktiv?</strong> Einstellungen → Netzwerk → LAN-Modus muss eingeschaltet sein.</span></li>
-              <li><CircleAlert size={14} /> <span><strong>Gleiches Netzwerk?</strong> Gateway und Drucker müssen im selben 2,4-GHz-WLAN sein.</span></li>
+              <li><CircleAlert size={14} /> <span><strong>Gleiches Netzwerk?</strong> LinkBuddy und Drucker müssen im selben 2,4-GHz-WLAN sein.</span></li>
               <li><CircleAlert size={14} /> <span><strong>Daten korrekt?</strong> Seriennummer und Zugangscode mit den Angaben am Drucker abgleichen.</span></li>
-              <li><CircleAlert size={14} /> <span><strong>Falsche IP?</strong> Im Bambu Studio als IP die Gateway-Adresse <code>{addr}</code> eintragen – nicht die des Druckers.</span></li>
-              <li><CircleAlert size={14} /> <span><strong>Fehler code=-1?</strong> Das Gateway-Zertifikat muss einmal in Bambu Studio eingetragen sein – dafür das Zertifikat-Skript herunterladen, ausführen und Studio neu starten.</span></li>
-              <li><Check size={14} /> <span><strong>Zugangscode:</strong> Immer den Code des Druckers verwenden; das Gateway speichert ihn nur lokal.</span></li>
+              <li><CircleAlert size={14} /> <span><strong>Falsche IP?</strong> Im Bambu Studio als IP die LinkBuddy-Adresse <code>{addr}</code> eintragen – nicht die des Druckers.</span></li>
+              <li><CircleAlert size={14} /> <span><strong>Fehler code=-1?</strong> Das LinkBuddy-Zertifikat muss einmal in Bambu Studio eingetragen sein – dafür das Zertifikat-Skript herunterladen, ausführen und Studio neu starten.</span></li>
+              <li><Check size={14} /> <span><strong>Zugangscode:</strong> Immer den Code des Druckers verwenden; das LinkBuddy speichert ihn nur lokal.</span></li>
             </ul>
           </Card>
 
@@ -324,7 +324,7 @@ export function GuidePage() {
       <Card
         eyebrow="STATUS-LED"
         title="RGB-LED-Codes"
-        subtitle="Farbe und Blinkmuster der Onboard-LED zeigen jederzeit den Gateway-Zustand."
+        subtitle="Farbe und Blinkmuster der Onboard-LED zeigen jederzeit den LinkBuddy-Zustand."
       >
         <div className="led-code-grid">
           {ledStates.map((led) => (

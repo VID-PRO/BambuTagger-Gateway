@@ -101,7 +101,7 @@ export function PrinterPage() {
             Drucker <span className="accent">verbinden.</span>
           </>
         }
-        lead="Das Gateway meldet sich als einzelner Client per TLS-MQTT am Drucker an und verteilt Statusdaten, Kamera und Dateiübertragung an alle lokalen Clients."
+        lead="Das LinkBuddy meldet sich als einzelner Client per TLS-MQTT am Drucker an und verteilt Statusdaten, Kamera und Dateiübertragung an alle lokalen Clients."
       />
 
       <Card
@@ -122,18 +122,18 @@ export function PrinterPage() {
             </div>
             {g.printerLink === 'connecting' && (
               <Callout tone="info" title="Verbindung wird aufgebaut …">
-                Das Gateway verbindet sich per TLS-MQTT (Port 8883) mit dem Drucker. Das dauert normalerweise wenige Sekunden.
+                Das LinkBuddy verbindet sich per TLS-MQTT (Port 8883) mit dem Drucker. Das dauert normalerweise wenige Sekunden.
               </Callout>
             )}
             {g.printerLink === 'disconnected' && (
               <Callout tone="danger" title="Keine Verbindung zum Drucker">
-                Prüfe IP-Adresse, Seriennummer und Zugangscode sowie den LAN-Only-Modus des Druckers. Bis eine Verbindung steht, antwortet das Gateway im Fake-Printer-Modus auf Anfragen von Bambu Studio.
+                Prüfe IP-Adresse, Seriennummer und Zugangscode sowie den LAN-Only-Modus des Druckers. Bis eine Verbindung steht, antwortet das LinkBuddy im Fake-Printer-Modus auf Anfragen von Bambu Studio.
               </Callout>
             )}
           </>
         ) : (
-          <Callout tone="info" title="So verbindet sich das Gateway mit deinem Drucker">
-            Trage unten die LAN-Daten deines Bambu-Lab-Druckers ein. Nach dem Speichern startet das Gateway neu und baut die Verbindung selbstständig auf.
+          <Callout tone="info" title="So verbindet sich das LinkBuddy mit deinem Drucker">
+            Trage unten die LAN-Daten deines Bambu-Lab-Druckers ein. Nach dem Speichern startet das LinkBuddy neu und baut die Verbindung selbstständig auf.
           </Callout>
         )}
       </Card>
@@ -215,7 +215,7 @@ export function PrinterPage() {
             <span className="help-icon"><ShieldCheck size={16} /></span>
             <div>
               <strong>Bleibt alles im LAN?</strong>
-              <span className="muted small">Ja. Das Gateway spricht ausschließlich mit dem Drucker in deinem lokalen Netzwerk – keine Cloud-Anmeldung nötig.</span>
+              <span className="muted small">Ja. Das LinkBuddy spricht ausschließlich mit dem Drucker in deinem lokalen Netzwerk – keine Cloud-Anmeldung nötig.</span>
             </div>
           </div>
           <div className="help-item">

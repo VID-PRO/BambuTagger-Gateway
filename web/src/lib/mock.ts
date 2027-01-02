@@ -17,7 +17,7 @@ const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
 
 const DEFAULT_CONFIG: ConfigResponse = {
   printer: { host: '192.168.1.50', serial: '01P00A123456789', model: 'P1S', discoveryName: 'BambuTagger', accessCodeSet: true },
-  wifi: { ssid: 'Demo-WLAN', passSet: true, hostname: 'bambutagger-gateway' },
+  wifi: { ssid: 'Demo-WLAN', passSet: true, hostname: 'bambutagger-linkbuddy' },
   led: { brightness: 20 },
 };
 
@@ -50,10 +50,10 @@ export class MockBackend implements Backend {
 
   static async create(): Promise<MockBackend> {
     const m = new MockBackend();
-    m.log('I', 'BambuTagger-Gateway 1.0.0 startet (Hostname bambutagger-gateway)');
-    m.log('I', 'Hotspot aktiv: BambuTagger-Gateway @ 192.168.4.1');
+    m.log('I', 'BambuTagger-LinkBuddy 1.0.0 startet (Hostname bambutagger-linkbuddy)');
+    m.log('I', 'Hotspot aktiv: BambuTagger-LinkBuddy @ 192.168.4.1');
     m.log('I', 'WLAN verbunden: Demo-WLAN (192.168.1.87)');
-    m.log('I', 'mDNS gestartet: http://bambutagger-gateway.local');
+    m.log('I', 'mDNS gestartet: http://bambutagger-linkbuddy.local');
     m.log('I', 'Webserver gestartet (Demo-Modus)');
     m.log('I', 'MQTT: lokaler Broker auf Port 1883 bereit');
     return m;
@@ -84,7 +84,7 @@ export class MockBackend implements Backend {
     ].slice(0, this.sim.ftpsClients);
     return {
       meta: {
-        name: 'BambuTagger-Gateway',
+        name: 'BambuTagger-LinkBuddy',
         version: this.sim.version,
         build: 'Demo-Simulation',
         chip: 'ESP32-S3 rev 0 (Demo)',
@@ -105,7 +105,7 @@ export class MockBackend implements Backend {
         rssi: staUp ? -54 : 0,
         hostname: this.config.wifi.hostname,
         apActive: this.sim.apActive,
-        apSsid: 'BambuTagger-Gateway',
+        apSsid: 'BambuTagger-LinkBuddy',
         apIp: this.sim.apActive ? '192.168.4.1' : '',
         apClients: this.sim.apActive ? 1 : 0,
         stationConfigured: this.config.wifi.ssid.length > 0,

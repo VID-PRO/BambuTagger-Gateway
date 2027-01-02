@@ -218,7 +218,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       const r = await withToast(() => b.updatePrinter(update), 'Druckerdaten gespeichert');
       setConfig(r.config);
       if (r.rebootRequired) {
-        toast('Gateway startet neu, um die Druckerdaten zu übernehmen …', 'info');
+        toast('LinkBuddy startet neu, um die Druckerdaten zu übernehmen …', 'info');
         window.setTimeout(() => void refresh(), 2500);
       } else {
         await refresh();
@@ -234,7 +234,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       const r = await withToast(() => b.updateWifi(update), 'Netzwerk gespeichert');
       setConfig(r.config);
       if (r.rebootRequired) {
-        toast('Gateway startet neu, um die Netzwerkeinstellungen zu übernehmen …', 'info');
+        toast('LinkBuddy startet neu, um die Netzwerkeinstellungen zu übernehmen …', 'info');
         window.setTimeout(() => void refresh(), 2500);
       } else {
         await refresh();
@@ -287,7 +287,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       } catch {
         /* device is rebooting */
       }
-      toast('Werkseinstellungen wiederhergestellt – Gateway startet neu', 'ok');
+      toast('Werkseinstellungen wiederhergestellt – LinkBuddy startet neu', 'ok');
     } catch (e) {
       toast(errText(e), 'error');
     }
@@ -304,7 +304,7 @@ export function GatewayProvider({ children }: { children: React.ReactNode }) {
       }
       const meta = await probeDevice(cleaned, 2500);
       if (!meta) {
-        toast(`Kein Gateway unter ${cleaned} erreichbar.`, 'error');
+        toast(`Kein LinkBuddy unter ${cleaned} erreichbar.`, 'error');
         return false;
       }
       try {

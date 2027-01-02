@@ -101,7 +101,7 @@ export function NetworkPage() {
             Verbunden. <span className="accent">Und immer erreichbar.</span>
           </>
         }
-        lead="Das Gateway verbindet sich mit deinem 2,4-GHz-WLAN und bleibt über den eigenen Hotspot erreichbar, falls kein Heimnetz konfiguriert oder erreichbar ist."
+        lead="Das LinkBuddy verbindet sich mit deinem 2,4-GHz-WLAN und bleibt über den eigenen Hotspot erreichbar, falls kein Heimnetz konfiguriert oder erreichbar ist."
       />
 
       <Card
@@ -142,7 +142,7 @@ export function NetworkPage() {
           />
         </div>
         {!n.staConnected && n.apActive && (
-          <Callout tone="info" title="So erreichst du das Gateway im Hotspot-Modus">
+          <Callout tone="info" title="So erreichst du das LinkBuddy im Hotspot-Modus">
             Verbinde dein Gerät mit dem WLAN <strong>{n.apSsid}</strong> (Passwort <code>987654321</code>) und öffne <code>http://{n.apIp || '192.168.4.1'}</code> im Browser.
           </Callout>
         )}
@@ -221,13 +221,13 @@ export function NetworkPage() {
           </div>
         </Card>
 
-        <Card eyebrow="HOSTNAME" title="Name im Netzwerk" subtitle="Unter diesem Namen erreichst du das Gateway per mDNS im Browser, per DHCP und für OTA-Updates.">
+        <Card eyebrow="HOSTNAME" title="Name im Netzwerk" subtitle="Unter diesem Namen erreichst du das LinkBuddy per mDNS im Browser, per DHCP und für OTA-Updates.">
           <TextField
             label="Hostname"
             value={hostname}
             onChange={(e) => setHostname(e.target.value.toLowerCase())}
             error={hostTouched ? hostError : undefined}
-            hint={`Aufrufbar unter http://${hostname || 'bambutagger-gateway'}.local`}
+            hint={`Aufrufbar unter http://${hostname || 'bambutagger-linkbuddy'}.local`}
             autoComplete="off"
             spellCheck={false}
           />
@@ -235,10 +235,10 @@ export function NetworkPage() {
             <Button variant="outline" icon={<Globe size={16} />} onClick={() => void saveHost()} loading={savingHost} disabled={Boolean(hostError)}>
               Hostname speichern
             </Button>
-            <span className="muted small">Standard: bambutagger-gateway</span>
+            <span className="muted small">Standard: bambutagger-linkbuddy</span>
           </div>
           <Callout tone="info" title="Hinweis">
-            Nach einer Hostname-Änderung startet das Gateway neu. Die Web-Oberfläche ist danach unter dem neuen Namen erreichbar.
+            Nach einer Hostname-Änderung startet das LinkBuddy neu. Die Web-Oberfläche ist danach unter dem neuen Namen erreichbar.
           </Callout>
         </Card>
       </div>
@@ -262,7 +262,7 @@ export function NetworkPage() {
           </span>
         </div>
         <div className="inline-flex gap-sm muted small">
-          <WifiOff size={14} /> Tipp: Bei Gastnetzwerken muss die Geräte-Kommunikation erlaubt sein, damit das Gateway den Drucker erreicht.
+          <WifiOff size={14} /> Tipp: Bei Gastnetzwerken muss die Geräte-Kommunikation erlaubt sein, damit das LinkBuddy den Drucker erreicht.
         </div>
       </Card>
     </>

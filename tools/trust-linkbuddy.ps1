@@ -1,11 +1,11 @@
 # Adds the gateway's self-signed CA certificate to Bambu Studio's / OrcaSlicer's
 # printer.cer trust store on Windows. Run from an elevated PowerShell prompt:
 #
-#   powershell -ExecutionPolicy Bypass -File .\tools\trust-gateway.ps1 -GatewayIp 192.168.x.x
+#   powershell -ExecutionPolicy Bypass -File .\tools\trust-linkbuddy.ps1 -LinkBuddyIp 192.168.x.x
 #
 # Restart the slicer afterwards so it reloads printer.cer.
 param(
-    [Parameter(Mandatory = $true)][string]$GatewayIp,
+    [Parameter(Mandatory = $true)][string]$LinkBuddyIp,
     [switch]$AllSlicers
 )
 
@@ -18,7 +18,7 @@ if (-not $isAdmin) {
     exit 1
 }
 
-$url = "http://$GatewayIp/ca.pem"
+$url = "http://$LinkBuddyIp/ca.pem"
 $resp = Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 8
 $ca = if ($resp.Content -is [byte[]]) { [Text.Encoding]::ASCII.GetString($resp.Content) } else { [string]$resp.Content }
 $ca = $ca.Trim()

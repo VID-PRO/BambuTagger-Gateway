@@ -44,13 +44,13 @@ struct GatewayConfig {
 #define PRINTER_MODEL_DFLT    "P1S"
 
 // Default network name (mDNS / DHCP / OTA); configurable from the web UI
-#define GATEWAY_HOSTNAME_DFLT "bambutagger-gateway"
+#define GATEWAY_HOSTNAME_DFLT "bambutagger-linkbuddy"
 // Default printer name announced via SSDP/mDNS discovery; configurable in web UI
 #define GATEWAY_DISCOVERY_NAME_DFLT "BambuTagger"
 #define GATEWAY_DISCOVERY_NAME_TAG  0x42544731u  // "BTG1" migration marker
 
 // Gateway WiFi AP (clients connect here)
-#define GATEWAY_AP_SSID       "BambuTagger-Gateway"
+#define GATEWAY_AP_SSID       "BambuTagger-LinkBuddy"
 #define GATEWAY_AP_PASS       "987654321"
 
 // Onboard WS2812 RGB status LED (ESP32-S3-DevKitC-1: GPIO48)

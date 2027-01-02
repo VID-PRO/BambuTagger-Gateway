@@ -68,7 +68,7 @@ export function OverviewPage() {
       icon: <Radio size={18} />,
       name: 'MQTT (Bambu Studio)',
       port: 8883,
-      desc: 'TLS, vom Gateway terminiert; SSDP/mDNS-Discovery',
+      desc: 'TLS, vom LinkBuddy terminiert; SSDP/mDNS-Discovery',
       value: `${host}:8883`,
     },
     {
@@ -113,7 +113,7 @@ export function OverviewPage() {
         eyebrow="ÜBERSICHT"
         title={
           <>
-            Ein Gateway. <span className="accent">Alle Verbindungen im Griff.</span>
+            Ein LinkBuddy. <span className="accent">Alle Verbindungen im Griff.</span>
           </>
         }
         lead="Bündelt MQTT, Kamera und Dateiübertragung deines Bambu-Lab-Druckers – damit mehrere Clients gleichzeitig verbunden sein können."
@@ -133,7 +133,7 @@ export function OverviewPage() {
         <div className="hero-status-top">
           <div>
             <div className="eyebrow">GATEWAY</div>
-            <h2 className="hero-name">BambuTagger-Gateway</h2>
+            <h2 className="hero-name">BambuTagger-LinkBuddy</h2>
             <div className="muted small">
               v{m.version} · SN {g.gatewaySerial} · {n.hostname}.local
             </div>
@@ -150,7 +150,7 @@ export function OverviewPage() {
           </Callout>
         ) : g.printerLink === 'connected' ? (
           <Callout tone="success" title="Bridge ist verbunden">
-            Das Gateway hält die Upstream-Verbindung zu <strong>{g.printerConfigured ? k.config?.printer.host : ''}</strong> ({g.printerModel}). Bambu Studio &amp; Co. können sich jetzt mit dem Gateway verbinden.
+            Das LinkBuddy hält die Upstream-Verbindung zu <strong>{g.printerConfigured ? k.config?.printer.host : ''}</strong> ({g.printerModel}). Bambu Studio &amp; Co. können sich jetzt mit dem LinkBuddy verbinden.
           </Callout>
         ) : (
           <Callout tone="warning" title={g.printerLink === 'connecting' ? 'Verbindung zum Drucker wird aufgebaut …' : 'Keine Verbindung zum Drucker'}>
@@ -164,7 +164,7 @@ export function OverviewPage() {
         <div className="meta-grid">
           <MetaRow label="Drucker-Link" value={g.printerLink === 'connected' ? 'Verbunden' : g.printerLink === 'connecting' ? 'Verbinde …' : 'Getrennt'} />
           <MetaRow label="Fake-Printer-Modus" value={g.fakePrinter ? 'Aktiv (kein Drucker erreichbar)' : 'Inaktiv'} />
-          <MetaRow label="Gateway-Name (Bambu Studio)" value={g.displayName} mono />
+          <MetaRow label="LinkBuddy-Name (Bambu Studio)" value={g.displayName} mono />
           <MetaRow label="Druckermodell" value={g.printerModel} />
         </div>
       </Card>
@@ -244,7 +244,7 @@ export function OverviewPage() {
         subtitle="Alle Dienste laufen auf derselben Adresse – einfach Host und Port übernehmen."
         action={
           addr ? (
-            <Button variant="outline" size="sm" icon={<Copy size={14} />} onClick={() => void copy(addr, 'Gateway-Adresse')}>
+            <Button variant="outline" size="sm" icon={<Copy size={14} />} onClick={() => void copy(addr, 'LinkBuddy-Adresse')}>
               IP kopieren
             </Button>
           ) : undefined
@@ -266,14 +266,14 @@ export function OverviewPage() {
           ))}
         </div>
         <p className="field-hint">
-          <Check size={13} className="inline-icon" /> Port 8883 terminiert TLS im Gateway mit einer Bambu-ähnlichen Zertifikatskette (CA unter <code>/ca.pem</code>). Das Gateway wird per SSDP/mDNS als Bambu-Drucker erkannt; MQTT-Topics mit Gateway- oder Drucker-Seriennummer werden beide unterstützt. Der Zugangscode bleibt der deines Druckers.
+          <Check size={13} className="inline-icon" /> Port 8883 terminiert TLS im LinkBuddy mit einer Bambu-ähnlichen Zertifikatskette (CA unter <code>/ca.pem</code>). Das LinkBuddy wird per SSDP/mDNS als Bambu-Drucker erkannt; MQTT-Topics mit LinkBuddy- oder Drucker-Seriennummer werden beide unterstützt. Der Zugangscode bleibt der deines Druckers.
         </p>
       </Card>
 
       <div className="two-col">
         <Card
           eyebrow="IDENTITÄT"
-          title="Gateway-Identität"
+          title="LinkBuddy-Identität"
           subtitle="Wird gegenüber Bambu Studio und im Netzwerk verwendet."
           action={
             <a className="inline-link" href="#/network">
@@ -297,7 +297,7 @@ export function OverviewPage() {
           subtitle="In wenigen Schritten zu Bambu Studio – oder Firmware aktualisieren."
         >
           <p className="card-text">
-            Die Anleitung führt dich durch das Verbinden von Bambu Studio bzw. OrcaSlicer über das Gateway. Firmware-Updates laufen direkt über die Weboberfläche.
+            Die Anleitung führt dich durch das Verbinden von Bambu Studio bzw. OrcaSlicer über das LinkBuddy. Firmware-Updates laufen direkt über die Weboberfläche.
           </p>
           <div className="hero-actions">
             <a className="btn btn-primary btn-md" href="#/guide">
@@ -320,7 +320,7 @@ export function OverviewPage() {
               <span className="help-icon"><Server size={16} /></span>
               <div>
                 <strong>Ein Drucker, viele Clients</strong>
-                <span className="muted small">Das Gateway verbindet sich pro Dienst einmal mit dem Drucker und verteilt die Daten an bis zu {g.maxMqttClients} lokale MQTT-Clients.</span>
+                <span className="muted small">Das LinkBuddy verbindet sich pro Dienst einmal mit dem Drucker und verteilt die Daten an bis zu {g.maxMqttClients} lokale MQTT-Clients.</span>
               </div>
             </div>
           </div>

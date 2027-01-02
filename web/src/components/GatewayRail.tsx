@@ -27,7 +27,7 @@ export function GatewayRail({ compact = false }: { compact?: boolean }) {
   const s = k.status;
   if (!s) {
     return (
-      <aside className={`preview-card card ${compact ? 'is-compact' : ''}`} aria-label="Gateway-Status">
+      <aside className={`preview-card card ${compact ? 'is-compact' : ''}`} aria-label="LinkBuddy-Status">
         <div className="preview-placeholder">
           <Spinner size={26} />
         </div>
@@ -43,11 +43,11 @@ export function GatewayRail({ compact = false }: { compact?: boolean }) {
   const addr = n.staConnected ? n.ip : n.apIp || '—';
 
   return (
-    <aside className={`preview-card card ${compact ? 'is-compact' : ''}`} aria-label="Gateway-Status">
+    <aside className={`preview-card card ${compact ? 'is-compact' : ''}`} aria-label="LinkBuddy-Status">
       <header className="preview-head">
         <div>
           <div className="preview-kicker">LIVE-STATUS</div>
-          <div className="preview-title">{compact ? 'Status' : 'Gateway-Status'}</div>
+          <div className="preview-title">{compact ? 'Status' : 'LinkBuddy-Status'}</div>
         </div>
         <ConnectionPill />
       </header>
@@ -68,7 +68,7 @@ export function GatewayRail({ compact = false }: { compact?: boolean }) {
         <div className="gw-node is-on">
           <span className="gw-node-icon"><Server size={18} /></span>
           <span className="gw-node-copy">
-            <strong>Gateway</strong>
+            <strong>LinkBuddy</strong>
             <span>{addr}</span>
           </span>
         </div>
@@ -161,8 +161,8 @@ export function GatewayRail({ compact = false }: { compact?: boolean }) {
 
       <p className="preview-note">
         {k.mode === 'demo'
-          ? 'Live-Simulation im Browser. Über „Gerät verbinden“ spiegelst du ein echtes Gateway.'
-          : 'Spiegelt den Zustand deines BambuTagger-Gateway in Echtzeit.'}
+          ? 'Live-Simulation im Browser. Über „Gerät verbinden“ spiegelst du ein echtes LinkBuddy.'
+          : 'Spiegelt den Zustand deines BambuTagger-LinkBuddy in Echtzeit.'}
       </p>
     </aside>
   );

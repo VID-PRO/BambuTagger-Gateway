@@ -152,7 +152,7 @@ export function FirmwarePage() {
     }
     if (deviceError) throw new Error(deviceError);
     if (Date.now() - t0 >= 120000) {
-      throw new Error('Das Gateway hat sich nach dem Update nicht wieder gemeldet. Bitte Strom prüfen und die Seite neu laden.');
+      throw new Error('Das LinkBuddy hat sich nach dem Update nicht wieder gemeldet. Bitte Strom prüfen und die Seite neu laden.');
     }
     await k.refresh();
   };
@@ -212,7 +212,7 @@ export function FirmwarePage() {
     ghPhase === 'starting'
       ? 'Verbindung zu GitHub wird aufgebaut …'
       : ghPhase === 'installing'
-        ? 'Update wird geladen und geschrieben, Gateway startet neu …'
+        ? 'Update wird geladen und geschrieben, LinkBuddy startet neu …'
         : '';
 
   return (
@@ -224,13 +224,13 @@ export function FirmwarePage() {
             Aktuell bleiben. <span className="accent">Ohne USB-Kabel.</span>
           </>
         }
-        lead="Aktualisiere die Firmware direkt aus GitHub oder lade eine .bin-Datei hoch. Prüfe Speicher und Laufzeit oder starte das Gateway neu."
+        lead="Aktualisiere die Firmware direkt aus GitHub oder lade eine .bin-Datei hoch. Prüfe Speicher und Laufzeit oder starte das LinkBuddy neu."
       />
 
       <div className="two-col">
         <Card eyebrow="SYSTEM" title="Gerät & Version" action={<Badge tone="accent">v{m.version}</Badge>}>
           <div className="meta-grid">
-            <MetaRow label="Firmware" value={`BambuTagger-Gateway ${m.version}`} />
+            <MetaRow label="Firmware" value={`BambuTagger-LinkBuddy ${m.version}`} />
             <MetaRow label="Build" value={m.build} mono />
             <MetaRow label="Prozessor" value={m.chip} />
             <MetaRow label="MAC-Adresse" value={m.mac} mono />
@@ -269,7 +269,7 @@ export function FirmwarePage() {
       <Card
         eyebrow="GITHUB-RELEASE"
         title="Ein-Klick-Update"
-        subtitle="Prüft das neueste Release auf GitHub und installiert die Firmware direkt auf dem Gateway."
+        subtitle="Prüft das neueste Release auf GitHub und installiert die Firmware direkt auf dem LinkBuddy."
         action={
           <Button
             variant="outline"
@@ -320,7 +320,7 @@ export function FirmwarePage() {
           )}
           {ghPhase === 'done' && (
             <Callout tone="success" title="Update abgeschlossen">
-              Das Gateway läuft mit der neuen Firmware. Deine Einstellungen bleiben erhalten.
+              Das LinkBuddy läuft mit der neuen Firmware. Deine Einstellungen bleiben erhalten.
             </Callout>
           )}
         </div>
@@ -343,7 +343,7 @@ export function FirmwarePage() {
           <span className="callout-icon"><ShieldAlert size={16} /></span>
           <div className="callout-body">
             <div className="callout-text">
-              Das Update wird von GitHub (<code>VID-PRO/BambuTagger-Gateway</code>) geladen, geprüft und in die freie OTA-Partition geschrieben. Das Gateway startet danach automatisch neu.
+              Das Update wird von GitHub (<code>VID-PRO/BambuTagger-LinkBuddy</code>) geladen, geprüft und in die freie OTA-Partition geschrieben. Das LinkBuddy startet danach automatisch neu.
             </div>
           </div>
         </div>
@@ -397,22 +397,22 @@ export function FirmwarePage() {
             )}
             {phase === 'done' && (
               <Callout tone="success" title="Update abgeschlossen">
-                Das Gateway läuft mit der neuen Firmware. Deine Einstellungen bleiben erhalten.
+                Das LinkBuddy läuft mit der neuen Firmware. Deine Einstellungen bleiben erhalten.
               </Callout>
             )}
             {(phase === 'uploading' || phase === 'installing') && (
               <div className="ota-progress">
                 <div className="slider-head">
-                  <span className="field-label">{phase === 'uploading' ? 'Wird übertragen …' : 'Wird installiert, Gateway startet neu …'}</span>
+                  <span className="field-label">{phase === 'uploading' ? 'Wird übertragen …' : 'Wird installiert, LinkBuddy startet neu …'}</span>
                   <span className="slider-value">{phase === 'uploading' ? `${progress}%` : 'Bitte warten'}</span>
                 </div>
                 <ProgressBar value={phase === 'uploading' ? progress : 100} tone="accent" />
               </div>
             )}
             <ul className="ota-notes">
-              <li>Das Gateway während des Updates nicht vom Strom trennen.</li>
+              <li>Das LinkBuddy während des Updates nicht vom Strom trennen.</li>
               <li>Die Firmware wird vor dem Schreiben geprüft; ein beschädigtes Abbild wird abgelehnt.</li>
-              <li>Nach dem Neustart ist das Gateway unter derselben Adresse erreichbar.</li>
+              <li>Nach dem Neustart ist das LinkBuddy unter derselben Adresse erreichbar.</li>
             </ul>
             <Button
               icon={<FileUp size={16} />}
@@ -432,7 +432,7 @@ export function FirmwarePage() {
       </Card>
 
       <div className="two-col">
-        <Card eyebrow="NEUSTART" title="Gerät neu starten" subtitle="Beendet alle Verbindungen und startet das Gateway neu. Einstellungen bleiben erhalten.">
+        <Card eyebrow="NEUSTART" title="Gerät neu starten" subtitle="Beendet alle Verbindungen und startet das LinkBuddy neu. Einstellungen bleiben erhalten.">
           <div className="danger-actions">
             <Button variant="outline" icon={<RotateCcw size={16} />} onClick={() => setRebootOpen(true)}>
               Neustart
@@ -442,7 +442,7 @@ export function FirmwarePage() {
             </Button>
           </div>
           <p className="field-hint">
-            Ein Werksreset löscht WLAN- und Druckerdaten. Danach startet das Gateway im Hotspot-Modus mit der Adresse <code>192.168.4.1</code>.
+            Ein Werksreset löscht WLAN- und Druckerdaten. Danach startet das LinkBuddy im Hotspot-Modus mit der Adresse <code>192.168.4.1</code>.
           </p>
         </Card>
 
@@ -475,7 +475,7 @@ export function FirmwarePage() {
 
       <Modal
         open={rebootOpen}
-        title="Gateway neu starten?"
+        title="LinkBuddy neu starten?"
         onClose={() => setRebootOpen(false)}
         footer={
           <>
@@ -494,7 +494,7 @@ export function FirmwarePage() {
           </>
         }
       >
-        <p>Das Gateway ist für einige Sekunden nicht erreichbar. Die Web-Oberfläche verbindet sich danach automatisch wieder.</p>
+        <p>Das LinkBuddy ist für einige Sekunden nicht erreichbar. Die Web-Oberfläche verbindet sich danach automatisch wieder.</p>
       </Modal>
 
       <Modal
@@ -522,7 +522,7 @@ export function FirmwarePage() {
         }
       >
         <p>
-          Dabei werden <strong>WLAN-Zugang, Druckerdaten und Hostname</strong> unwiderruflich gelöscht. Das Gateway startet anschließend im Hotspot-Modus mit dem Standard-Hostnamen <code>bambutagger-gateway</code>.
+          Dabei werden <strong>WLAN-Zugang, Druckerdaten und Hostname</strong> unwiderruflich gelöscht. Das LinkBuddy startet anschließend im Hotspot-Modus mit dem Standard-Hostnamen <code>bambutagger-linkbuddy</code>.
         </p>
         <TextField
           label="Zur Bestätigung RESET eingeben"

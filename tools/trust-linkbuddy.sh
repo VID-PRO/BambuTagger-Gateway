@@ -1,7 +1,7 @@
 #!/bin/bash
-# trust-gateway.sh — Add gateway TLS cert to Bambu Studio's trusted CA list
+# trust-linkbuddy.sh — Add gateway TLS cert to Bambu Studio's trusted CA list
 #
-# Usage: ./trust-gateway.sh <gateway-ip>
+# Usage: ./trust-linkbuddy.sh <gateway-ip>
 #
 # Fetches the gateway's self-signed CA cert from http://<gateway-ip>/ca.pem
 # and appends it to the printer.cer trust store that Bambu Studio uses.

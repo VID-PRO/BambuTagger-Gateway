@@ -2,7 +2,7 @@
   <img src="Logo/klein.png" alt="BambuTagger" width="220">
 </p>
 
-<h1 align="center">BambuTagger-Gateway</h1>
+<h1 align="center">BambuTagger-LinkBuddy</h1>
 
 <p align="center">
   <strong>Multi-client MQTT, camera and FTPS bridge for Bambu Lab printers</strong><br>
@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" alt="BambuTagger-Gateway overview with connected clients, service ports and live status rail" width="760"></a><br>
+  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" alt="BambuTagger-LinkBuddy overview with connected clients, service ports and live status rail" width="760"></a><br>
   <sub><b>Web UI · Overview</b> — Live gateway status, connected clients, service ports and working status rail (demo mode).</sub>
 </p>
 
@@ -61,7 +61,7 @@ Screenshots are taken from the built-in demo mode (`?demo=1`) of the embedded we
 
 ## Quick Start
 
-### 1. Flash the Gateway
+### 1. Flash the LinkBuddy
 
 ```bash
 # Install PlatformIO
@@ -71,9 +71,9 @@ pip install platformio
 pio run -e esp32-s3 -t upload --upload-port /dev/ttyACM0
 ```
 
-### 2. Connect to the Gateway
+### 2. Connect to the LinkBuddy
 
-After boot, the gateway creates a WiFi network named **`BambuTagger-Gateway`** (password **`987654321`**). Connect your computer or phone to it, then open **http://192.168.4.1** in a browser.
+After boot, the gateway creates a WiFi network named **`BambuTagger-LinkBuddy`** (password **`987654321`**). Connect your computer or phone to it, then open **http://192.168.4.1** in a browser.
 
 ### 3. Configure Printer Settings
 
@@ -98,8 +98,8 @@ Bambu Studio verifies the TLS certificate of LAN printers against its bundled
 `resources/cert/printer.cer`. The gateway presents its own generated Bambu-style
 certificate chain, so import the gateway CA (`http://<gateway>/ca.pem`) once:
 
-- **Windows**: open the gateway web UI -> **Anleitung** -> *Zertifikat* -> **Windows-Skript herunterladen (.cmd)**, double-click the downloaded file and confirm the UAC prompt. Alternatively run `powershell -ExecutionPolicy Bypass -File .\tools\trust-gateway.ps1 -GatewayIp <gateway-ip>` from an elevated PowerShell (add `-AllSlicers` for OrcaSlicer only in the repo script; the web download updates both automatically).
-- **macOS**: `./tools/trust-gateway.sh <gateway-ip>`
+- **Windows**: open the gateway web UI -> **Anleitung** -> *Zertifikat* -> **Windows-Skript herunterladen (.cmd)**, double-click the downloaded file and confirm the UAC prompt. Alternatively run `powershell -ExecutionPolicy Bypass -File .\tools\trust-linkbuddy.ps1 -LinkBuddyIp <gateway-ip>` from an elevated PowerShell (add `-AllSlicers` for OrcaSlicer only in the repo script; the web download updates both automatically).
+- **macOS**: `./tools/trust-linkbuddy.sh <gateway-ip>`
 
 Restart Bambu Studio afterwards so it reloads `printer.cer`.
 
@@ -118,9 +118,9 @@ The gateway multiplexes all clients over **one** upstream MQTT/TLS connection to
 | **Printer discovery** | SSDP (UDP 2021 multicast NOTIFY every 4 s + M-SEARCH replies) and mDNS (`_bambu._tcp`) advertise the gateway as a Bambu printer. Model IDs match Bambu Studio: P2S `N7`, P1S `C12`, P1P `C11`, X1C `BL-P001`, X1E `C13`, A1 `N2S`, A1 Mini `N1`, A2L `N9`; the announced printer name is configurable in the web UI (default `BambuTagger`) |
 | **Camera broadcast** | Single upstream connection to printer camera stream; broadcasts to all connected local clients (proxy connects lazily when a local client is present) |
 | **FTPS proxy** | TLS-aware proxy on port 990: terminates client TLS, relays FTP control commands to the printer, rewrites PASV/EPSV replies back to the gateway and proxies the passive data channel (resuming the printer control TLS session). Lets BambuTagger-Knomi load job preview thumbnails through the gateway without a direct printer connection |
-| **WiFi AP mode** | Creates `BambuTagger-Gateway` access point (WPA2, default password `987654321`); restarts automatically if the station link is lost |
+| **WiFi AP mode** | Creates `BambuTagger-LinkBuddy` access point (WPA2, default password `987654321`); restarts automatically if the station link is lost |
 | **Station mode** | Optionally joins your existing WiFi network alongside the AP; auto-reconnect and a link watchdog reassociate if the connection becomes unhealthy |
-| **mDNS** | Web UI/OTA at `bambutagger-gateway.local` (configurable hostname) and `_bambu._tcp` for Bambu printer discovery |
+| **mDNS** | Web UI/OTA at `bambutagger-linkbuddy.local` (configurable hostname) and `_bambu._tcp` for Bambu printer discovery |
 | **Auto-resubscribe** | Tracks all client subscriptions; re-subscribes upstream on reconnect, with 3 s network timeouts and 5 -> 10 -> 20 -> 30 s backoff so a dead printer never stalls the web UI or downstream clients |
 | **Dual-serial routing** | Subscriptions and publishes on `device/<gatewaySerial>/...` and `device/<printerSerial>/...` are both accepted and routed; wildcard topics (`#`, `+`) are supported |
 | **Web UI** | Modern React/Vite interface (German, demo mode, live status rail, config validation) embedded in the firmware; LED reference and brightness slider on the Guide page |
@@ -137,7 +137,7 @@ Bambu Lab printers accept **3 simultaneous connections**. Once that limit is hit
 ```text
 --------------------      ----------------------------      -------------------
 | Bambu Studio     |----->|                          |----->|                 |
-| (TLS 8883)       |      |  ESP32-S3 Gateway        |      |  Bambu Lab      |
+| (TLS 8883)       |      |  ESP32-S3 LinkBuddy        |      |  Bambu Lab      |
 | Knomi / Status   |      |  ----------------------  |      |  Printer        |
 | MQTT Client 1..n |------|->| MqttBridge         |  |      |  -------------  |
 | (TLS 8883 /      |      |  | 1883 plain +       |--|------|->| MQTT 8883 |  |
@@ -269,7 +269,7 @@ the **Firmware** page (GitHub release or manual `.bin` upload / OTA).
 
 ## Configuration
 
-Configuration is stored in EEPROM (512 bytes, magic `0x45`) and managed through the **web UI** (`http://192.168.4.1` in hotspot mode or `http://bambutagger-gateway.local` in station mode). Existing configs from older builds are migrated automatically (hostname defaults to `bambutagger-gateway`).  
+Configuration is stored in EEPROM (512 bytes, magic `0x45`) and managed through the **web UI** (`http://192.168.4.1` in hotspot mode or `http://bambutagger-linkbuddy.local` in station mode). Existing configs from older builds are migrated automatically (hostname defaults to `bambutagger-linkbuddy`).  
 Compile-time defaults live in `src/config.h` — they take effect after a magic-number change or EEPROM reset.
 Changing the EEPROM layout (magic number) clears saved settings; re-enter them via the web UI after flashing.
 
@@ -279,7 +279,7 @@ Changing the EEPROM layout (magic number) clears saved settings; re-enter them v
 | --- | --- | --- |
 | Übersicht | `#/` | Live status, connected MQTT/camera/FTPS clients, service ports and connection data with copy buttons |
 | Drucker | `#/printer` | Printer host (IP/hostname validation), access code, serial number, model dropdown (P1S, P1P, P2S, X1C, X1E, A1, A1 Mini, A2L), configurable discovery name (default `BambuTagger`) |
-| Netzwerk | `#/network` | WLAN scan, station SSID/password (empty = hotspot only), network hostname (default `bambutagger-gateway`) |
+| Netzwerk | `#/network` | WLAN scan, station SSID/password (empty = hotspot only), network hostname (default `bambutagger-linkbuddy`) |
 | Anleitung | `#/guide` | Step-by-step Bambu Studio / OrcaSlicer setup, certificate installer download, connection parameters, troubleshooting, LED color/pattern reference and brightness slider |
 | Firmware | `#/firmware` | GitHub release check + one-click update, manual OTA `.bin` upload, system log, reboot, factory reset |
 
@@ -302,9 +302,9 @@ gateway on the network, and `?demo=1` forces the browser demo mode.
 | `POST /api/ota` | Manual firmware upload (multipart field `firmware`) |
 | `GET /api/logs` | System log ring buffer (80 lines) |
 | `POST /api/system/reboot` / `POST /api/system/reset` | Reboot / factory reset (`{ "confirm": "RESET" }`) |
-| `GET /ca.pem` | Gateway CA certificate (PEM) |
-| `GET /trust-gateway.cmd` | Windows helper (batch launcher) that installs the gateway CA into Bambu Studio/OrcaSlicer `printer.cer` with UAC elevation |
-| `GET /trust-gateway.ps1` | PowerShell version of the certificate installer (gateway IP pre-filled) |
+| `GET /ca.pem` | LinkBuddy CA certificate (PEM) |
+| `GET /trust-linkbuddy.cmd` | Windows helper (batch launcher) that installs the gateway CA into Bambu Studio/OrcaSlicer `printer.cer` with UAC elevation |
+| `GET /trust-linkbuddy.ps1` | PowerShell version of the certificate installer (gateway IP pre-filled) |
 
 Old HTML routes (`/setup`, `/config/settings`, `/config/wifi`, `/config/ota`) redirect to the new SPA routes.
 
@@ -316,10 +316,10 @@ Old HTML routes (`/setup`, `/config/settings`, `/config/wifi`, `/config/ota`) re
 | `PRINTER_CODE_DFLT` | `12345678` | Printer access code |
 | `PRINTER_SERIAL_DFLT` | `22E8BJ5B0000000` | Real printer serial (upstream MQTT) |
 | `PRINTER_MODEL_DFLT` | `P1S` | Printer model (used for discovery and Bambu Studio handshake); options: P1S, P1P, P2S, X1C, X1E, A1, A1 Mini, A2L |
-| `GATEWAY_HOSTNAME_DFLT` | `bambutagger-gateway` | Default network name (mDNS / DHCP / OTA), editable in the web UI |
+| `GATEWAY_HOSTNAME_DFLT` | `bambutagger-linkbuddy` | Default network name (mDNS / DHCP / OTA), editable in the web UI |
 | `GATEWAY_DISCOVERY_NAME_DFLT` | `BambuTagger` | Default printer name for SSDP/mDNS discovery, editable in the web UI (`PUT /api/config/printer` field `discoveryName`) |
-| `GATEWAY_AP_SSID` | `BambuTagger-Gateway` | Gateway WiFi name |
-| `GATEWAY_AP_PASS` | `987654321` | Gateway hotspot password (WPA2) |
+| `GATEWAY_AP_SSID` | `BambuTagger-LinkBuddy` | LinkBuddy WiFi name |
+| `GATEWAY_AP_PASS` | `987654321` | LinkBuddy hotspot password (WPA2) |
 | `GATEWAY_LED_PIN` | `48` | Onboard WS2812 data pin |
 | `GATEWAY_LED_COUNT` | `1` | Number of WS2812 LEDs |
 | `GATEWAY_LED_BRIGHTNESS_PCT` | `20` | Default LED brightness in % (0-100); runtime value is stored in EEPROM and editable in the web UI |
@@ -338,12 +338,12 @@ The gateway provides two downstream MQTT endpoints that share the same bridge:
 
 | Parameter | Port 1883 (plain TCP) | Port 8883 (TLS) |
 | --- | --- | --- |
-| Broker / Host | Gateway IP (`192.168.4.1` or STA IP) | Same |
+| Broker / Host | LinkBuddy IP (`192.168.4.1` or STA IP) | Same |
 | Port | `1883` - plain TCP | `8883` - TLS terminated by the gateway |
-| TLS | **Not encrypted** - local-only, trusted network | Gateway presents its generated Bambu-style certificate chain; CA at `http://<gateway>/ca.pem` |
+| TLS | **Not encrypted** - local-only, trusted network | LinkBuddy presents its generated Bambu-style certificate chain; CA at `http://<gateway>/ca.pem` |
 | Username / Password | none required | `bblp` / printer access code (as sent by Bambu clients) |
 | How it works | MqttBridge multiplexes one upstream connection across local clients. Both `device/<gatewaySerial>/...` and `device/<printerSerial>/...` topic prefixes are accepted and routed. | Same bridge with per-client TLS sessions. Large TLS buffers are allocated in PSRAM, so up to 10 clients can connect via TLS (subject to the `TLS_MIN_FREE_HEAP` safety guard). |
-| Best for | Local tools / monitoring (cheap, no TLS memory overhead) | Bambu Studio / OrcaSlicer, BambuTagger-Knomi, BambuTagger-Status and other Bambu LAN clients |
+| Best for | Local tools / monitoring (cheap, no TLS memory overhead) | Bambu Studio / OrcaSlicer, BambuTagger-Knomi, BambuTagger-GlowBuddy and other Bambu LAN clients |
 
 A client may keep the real printer serial from its existing configuration or use
 the gateway serial obtained from SSDP/mDNS discovery - both work. The upstream
@@ -354,7 +354,7 @@ the bridge stays online and serves fake-printer responses (`get_version`,
 
 ### Camera
 
-| Parameter | Gateway Value |
+| Parameter | LinkBuddy Value |
 | --- | --- |
 | Host | `192.168.4.1` |
 | Port | `6000` |
@@ -362,9 +362,9 @@ the bridge stays online and serves fake-printer responses (`get_version`,
 
 ### FTPS
 
-| Parameter | Gateway Value |
+| Parameter | LinkBuddy Value |
 | --- | --- |
-| Host | Gateway IP (`192.168.4.1` or STA IP) |
+| Host | LinkBuddy IP (`192.168.4.1` or STA IP) |
 | Port | `990` |
 | Protocol | TLS-aware FTPS proxy (control channel + passive data channel) |
 
@@ -388,7 +388,7 @@ same socket-budget reason - firmware updates use the web UI or GitHub OTA.
 ## Project Structure
 
 ```text
-BambuTagger-Gateway/
+BambuTagger-LinkBuddy/
 ├── platformio.ini                 # Build configuration (espressif32@8.0.0, espidf + arduino)
 ├── sdkconfig.defaults             # ESP-IDF config: 40 lwIP sockets, PSRAM, PSK, etc.
 ├── partitions.csv                 # 8 MB flash layout (same NVS/EEPROM offsets as before)
@@ -477,7 +477,7 @@ generation time). The CA PEM is available at `http://<gateway>/ca.pem`.
 Bambu Studio and OrcaSlicer verify the printer TLS certificate against their
 trust store (`resources/cert/printer.cer` in the installation directory). Add
 the gateway CA from `http://<gateway>/ca.pem` once using
-`tools/trust-gateway.ps1` (Windows) or `tools/trust-gateway.sh` (macOS/Qt
+`tools/trust-linkbuddy.ps1` (Windows) or `tools/trust-linkbuddy.sh` (macOS/Qt
 style paths), then restart the slicer. Without this step the slicer reports
 `Connect ... failed! [SN:<gateway-serial>, code=-1]`. BambuTagger-Knomi and
 Status do not verify the certificate and connect without importing anything. The
@@ -496,16 +496,16 @@ the printer.
 
 | Symptom | Fix |
 | --- | --- |
-| Gateway AP not visible | Check `GATEWAY_AP_SSID` is set; verify ESP powers on (serial monitor on the CH343 UART at 115200, 8N1); a station link loss restarts the AP automatically |
+| LinkBuddy AP not visible | Check `GATEWAY_AP_SSID` is set; verify ESP powers on (serial monitor on the CH343 UART at 115200, 8N1); a station link loss restarts the AP automatically |
 | MQTT clients can't connect | Use the gateway IP with port `1883` (plain) or `8883` (TLS), not the printer IP. All 10 slots are available to TLS clients (large TLS buffers use PSRAM); a new client is rejected if all 10 slots are occupied or free internal heap is below `TLS_MIN_FREE_HEAP` (80 KB) |
 | Clients connect but show no temperatures / stay on "connecting" | Make sure they subscribe to `device/<gatewaySerial>/report` or `device/<printerSerial>/report` (both are routed) and that the gateway upstream is connected (web UI status `printerLink: connected`, LED green). Knomi/Bambu clients request a full state with a `pushall` publish, which the bridge forwards upstream |
 | Upstream MQTT fails | Verify `PRINTER_HOST`, `PRINTER_ACCESS_CODE`, `PRINTER_SERIAL`; printer must be on the same network. Reconnect backoff is 5 -> 10 -> 20 -> 30 s; LED violet slow blink means the printer is unreachable and fake-printer mode is active |
-| Gateway unreachable / WiFi dropped | The WiFi watchdog reassociates when the link is unhealthy (RSSI < -92 dBm or no IP) and restarts the hotspot if station mode is lost; check serial logs for `WiFi:` messages and RSSI |
+| LinkBuddy unreachable / WiFi dropped | The WiFi watchdog reassociates when the link is unhealthy (RSSI < -92 dBm or no IP) and restarts the hotspot if station mode is lost; check serial logs for `WiFi:` messages and RSSI |
 | Camera stream not working | Some printers use different camera ports; check your printer model's port and update `CAM_PRINTER_PORT` |
 | FTPS not working | Ensure the printer exposes FTPS on port 990 and the access code is valid. The gateway terminates client TLS and proxies control + PASV data on port 990; only one control session is supported at a time and MQTT listeners pause briefly during a data transfer. If the printer link is unreachable or heap is critically low, retry after checking the logs |
 | `DNS Failed for ...` in serial | ESP32-S3 doesn't resolve `.local` mDNS names via normal DNS - the gateway handles this via `MDNS.queryHost()` when the configured printer host ends in `.local` |
 | Status LED dark / wrong color | Check `GATEWAY_LED_PIN` matches the board's onboard WS2812 (default GPIO48) and brightness is > 0 % in the web UI (Anleitung -> Helligkeit der Status-LED). White fast blink = OTA, blue breathing = hotspot/setup, amber slow = WiFi connecting, cyan = no printer configured, blue fast = MQTT connecting, violet slow = printer unreachable/fake mode, green = all good |
-| Bambu Studio can't connect | Point LAN mode at the gateway's IP on port 8883 with the printer access code. First import the gateway CA from `http://<gateway>/ca.pem` into the slicer's `resources/cert/printer.cer` (`tools\trust-gateway.ps1 -GatewayIp <ip>` on Windows as Administrator, `-AllSlicers` for OrcaSlicer) and restart Bambu Studio - otherwise Studio fails with `code=-1`. Set the printer model/serial on the Printer page first, and check that the gateway upstream is green |
+| Bambu Studio can't connect | Point LAN mode at the gateway's IP on port 8883 with the printer access code. First import the gateway CA from `http://<gateway>/ca.pem` into the slicer's `resources/cert/printer.cer` (`tools\trust-linkbuddy.ps1 -LinkBuddyIp <ip>` on Windows as Administrator, `-AllSlicers` for OrcaSlicer) and restart Bambu Studio - otherwise Studio fails with `code=-1`. Set the printer model/serial on the Printer page first, and check that the gateway upstream is green |
 
 ---
 

@@ -43,7 +43,7 @@ static const uint16_t SSDP_PORT = 2021;
 static WiFiUDP _ssdpUdp;
 static bool _ssdpReady = false;
 static unsigned long _ssdpLastNotify = 0;
-char _displayName[32] = "BambuTagger-Gateway";
+char _displayName[32] = "BambuTagger-LinkBuddy";
 static const unsigned long SSDP_NOTIFY_INTERVAL = 4000;
 
 // Bambu Studio expects the internal model id in DevModel (same ids as in its
@@ -389,14 +389,14 @@ void setup() {
   ledShow(255, 120, 0);  // Orange solid during boot/startup
   // ESP32-S3 native USB CDC needs time to enumerate before any output
   delay(3000);
-  Serial.println("\n\nBambuTagger Gateway " VERSION);
+  Serial.println("\n\nBambuTagger LinkBuddy " VERSION);
   tlsEnablePsramAllocator();
 
   // Load config first (EEPROM only, no lwIP needed)
   webconfigInit();
   GatewayConfig *cfg = webconfigGetConfig();
   updateDisplayName(cfg);
-  logAdd('I', "BambuTagger-Gateway %s startet (Hostname %s)", VERSION, cfg->hostname);
+  logAdd('I', "BambuTagger-LinkBuddy %s startet (Hostname %s)", VERSION, cfg->hostname);
 
   // Start WiFi in AP or AP+STA mode depending on whether station is configured.
   WiFi.setHostname(cfg->hostname);

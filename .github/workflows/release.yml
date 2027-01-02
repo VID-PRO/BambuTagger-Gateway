@@ -1,5 +1,5 @@
 # ============================================================
-#  BambuTagger-Gateway — Automatic Build & Release
+#  BambuTagger-LinkBuddy — Automatic Build & Release
 # ============================================================
 
 name: Build & Release
@@ -71,7 +71,7 @@ jobs:
           cp "$PART" build/partitions.bin
           cp "$APP"  build/firmware.bin
 
-          MERGED="build/BambuTagger-Gateway_merged.bin"
+          MERGED="build/BambuTagger-LinkBuddy_merged.bin"
 
           # NOTE: --flash-mode deliberately omitted — it corrupts bootloader byte 2
           # and invalidates its SHA-256 hash (ets_loader.c 78).
@@ -93,7 +93,7 @@ jobs:
       - name: Upload firmware artefacts
         uses: actions/upload-artifact@v4
         with:
-          name: BambuTagger-Gateway-firmware-${{ github.sha }}
+          name: BambuTagger-LinkBuddy-firmware-${{ github.sha }}
           retention-days: 30
           path: build/*
 
@@ -107,14 +107,14 @@ jobs:
             build/bootloader.bin
             build/partitions.bin
             build/firmware.bin
-            build/BambuTagger-Gateway_merged.bin
+            build/BambuTagger-LinkBuddy_merged.bin
           body: |
             ## Flashing instructions
 
             ### Easiest — merged binary (single file, address 0x00)
             ```
             esptool.py --chip esp32s3 --port /dev/ttyACM0 --baud 921600 \
-              write_flash 0x0 BambuTagger-Gateway_merged.bin
+              write_flash 0x0 BambuTagger-LinkBuddy_merged.bin
             ```
 
             ### Manual — three separate files

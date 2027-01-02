@@ -280,7 +280,7 @@ bool generateCertChain(const char *cn, uint8_t *certDer, size_t *certLen,
         ret = mbedtls_pem_write_buffer("-----BEGIN CERTIFICATE-----\n", "-----END CERTIFICATE-----\n",
                                        caDer, caDerLen, pemBuf, 2048, &pemLen);
         if (ret == 0 && pemLen > 0) {
-          printf("\n=== Append to Bambu Studio's printer.cer via: ./tools/trust-gateway.sh <gateway-ip> ===\n");
+          printf("\n=== Append to Bambu Studio's printer.cer via: ./tools/trust-linkbuddy.sh <gateway-ip> ===\n");
           printf("%s", (char *)pemBuf);
           printf("=== Gateway CA cert (PEM) ===\n\n");
         }
