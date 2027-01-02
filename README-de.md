@@ -14,7 +14,7 @@
   <img alt="Plattform" src="https://img.shields.io/badge/Platform-ESP32--S3-2D2D2D?style=flat-square">
   <img alt="Framework" src="https://img.shields.io/badge/Framework-ESP--IDF_5.5_%2B_Arduino_3.3-2D2D2D?style=flat-square">
   <img alt="Weboberfläche" src="https://img.shields.io/badge/Web_UI-React_%2B_Vite-61DAFB?style=flat-square">
-  <a href="LICENSE"><img alt="Lizenz" src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square"></a>
+  <a href="LICENSE"><img alt="Lizenz" src="https://img.shields.io/badge/License-AGPL--3.0-blue?style=flat-square"></a>
   <a href="https://ko-fi.com/bambutagger"><img alt="Ko-fi" src="https://img.shields.io/badge/Ko--fi-Support-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white"></a>
 </p>
 
@@ -524,7 +524,7 @@ für den Drucker.
 
 ## Lizenz & Haftungsausschluss
 
-Dieses Projekt ist unter der **GNU General Public License v3.0 (GPL-3.0)** lizenziert — siehe [LICENSE](LICENSE).
+Dieses Projekt ist unter der **GNU Affero General Public License v3.0 (AGPL-3.0)** lizenziert — siehe [LICENSE](LICENSE).
 
 Unabhängiges Community-Projekt — nicht mit Bambu Lab verbunden und nicht von Bambu Lab unterstützt. Bambu Lab und zugehörige Marken sind Marken ihrer jeweiligen Inhaber. Nutzung auf eigene Gefahr; es wird keine Gewährleistung übernommen.
 
