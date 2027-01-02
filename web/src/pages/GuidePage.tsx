@@ -248,7 +248,7 @@ export function GuidePage() {
           <Card
             eyebrow="ZERTIFIKAT"
             title="LinkBuddy-Vertrauen automatisch einrichten"
-            subtitle="Bambu Studio prüft das TLS-Zertifikat des Gateways."
+            subtitle="Bambu Studio prüft das TLS-Zertifikat des LinkBuddy."
             action={
               <Badge tone="accent">
                 <Download size={12} /> Download

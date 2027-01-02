@@ -217,7 +217,7 @@ export function NetworkPage() {
             <Button icon={<Wifi size={16} />} onClick={() => void saveWifi()} loading={savingWifi}>
               Speichern &amp; neu starten
             </Button>
-            <span className="muted small">Die Änderung wird nach einem Neustart des Gateways aktiv.</span>
+            <span className="muted small">Die Änderung wird nach einem Neustart des LinkBuddy aktiv.</span>
           </div>
         </Card>
 

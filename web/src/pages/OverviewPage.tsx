@@ -132,7 +132,7 @@ export function OverviewPage() {
       <Card className="hero-status">
         <div className="hero-status-top">
           <div>
-            <div className="eyebrow">GATEWAY</div>
+            <div className="eyebrow">LINKBUDDY</div>
             <h2 className="hero-name">BambuTagger-LinkBuddy</h2>
             <div className="muted small">
               v{m.version} · SN {g.gatewaySerial} · {n.hostname}.local

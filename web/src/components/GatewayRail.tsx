@@ -7,7 +7,7 @@ export function ConnectionPill() {
   const k = useGateway();
   if (k.mode === 'demo') return <Badge tone="warning" dot>DEMO-MODUS</Badge>;
   if (!k.connected) return <Badge tone="danger" dot>GETRENNT</Badge>;
-  return <Badge tone="accent" dot>{k.mode === 'remote' ? 'REMOTE ONLINE' : 'GATEWAY ONLINE'}</Badge>;
+  return <Badge tone="accent" dot>{k.mode === 'remote' ? 'REMOTE ONLINE' : 'LINKBUDDY ONLINE'}</Badge>;
 }
 
 function Bars({ rssi }: { rssi: number }) {

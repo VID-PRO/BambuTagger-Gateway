@@ -200,7 +200,7 @@ export function PrinterPage() {
           <Button variant="ghost" icon={<RotateCcw size={15} />} onClick={resetForm} disabled={saving}>
             Zurücksetzen
           </Button>
-          <span className="muted small">Änderungen werden nach einem Neustart des Gateways aktiv.</span>
+          <span className="muted small">Änderungen werden nach einem Neustart des LinkBuddy aktiv.</span>
         </div>
 
         <div className="help-grid">

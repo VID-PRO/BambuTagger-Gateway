@@ -164,7 +164,7 @@ function ConnectModal({ open, onClose }: { open: boolean; onClose: () => void })
         Öffne die Web-Oberfläche normalerweise direkt vom LinkBuddy (<code>http://bambutagger-linkbuddy.local</code> oder die IP-Adresse). Diese Demo-Oberfläche kann sich aber auch aus dem Browser mit einem Gerät im selben Netzwerk verbinden.
       </p>
       <TextField
-        label="Adresse des Gateways"
+        label="LinkBuddy-Adresse"
         placeholder="http://192.168.1.87"
         value={url}
         onChange={(e) => setUrl(e.target.value)}
